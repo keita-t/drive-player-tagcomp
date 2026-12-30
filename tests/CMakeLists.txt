@@ -47,3 +47,12 @@ target_link_libraries(tagcomp-tests PRIVATE tagcomp::tagcomp GTest::gtest_main)
 tagcomp_enable_warnings(tagcomp-tests)
 tagcomp_copy_library(tagcomp-tests)
 add_test(NAME tagcomp-tests COMMAND tagcomp-tests)
+
+if(TARGET tagcomp-command)
+  add_test(NAME tagcomp-command COMMAND ${CMAKE_COMMAND}
+    "-DCOMMAND=$<TARGET_FILE:tagcomp-command>"
+    "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+    "-DDATA=${CMAKE_CURRENT_SOURCE_DIR}/data"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/command"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_command.cmake")
+endif()
