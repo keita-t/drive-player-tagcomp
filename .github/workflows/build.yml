@@ -36,6 +36,7 @@ jobs:
           - name: Linux, GCC, shared library
             options: -DBUILD_SHARED_LIBS=ON
           - name: Linux, the oldest GCC
+            os: ubuntu-24.04
             packages: g++-9
             options: -DCMAKE_CXX_COMPILER=g++-9
           - name: Linux, Clang and libc++, C++23
@@ -50,6 +51,7 @@ jobs:
             packages: g++-multilib
             options: -DCMAKE_CXX_FLAGS=-m32
           - name: Linux, big-endian
+            os: ubuntu-24.04
             packages: g++-s390x-linux-gnu qemu-user-static
             options: >-
               -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++

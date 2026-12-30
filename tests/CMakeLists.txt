@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 find_package(GTest QUIET)
 if(NOT GTest_FOUND)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+  endif()
   include(FetchContent)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
@@ -42,6 +45,4 @@ if(WIN32 AND BUILD_SHARED_LIBS)
   add_custom_command(TARGET tagcomp-tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:tagcomp> $<TARGET_FILE_DIR:tagcomp-tests>)
 endif()
-
-include(GoogleTest)
-gtest_discover_tests(tagcomp-tests DISCOVERY_TIMEOUT 60)
+add_test(NAME tagcomp-tests COMMAND tagcomp-tests)

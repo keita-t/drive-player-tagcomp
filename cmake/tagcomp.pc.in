@@ -1,6 +1,6 @@
 prefix=${pcfiledir}/@TAGCOMP_PC_PREFIX@
-includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
-libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=@TAGCOMP_PC_INCLUDEDIR@
+libdir=@TAGCOMP_PC_LIBDIR@
 
 Name: tagcomp
 Description: @PROJECT_DESCRIPTION@

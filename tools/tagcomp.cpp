@@ -98,7 +98,7 @@ std::string field(std::string_view name, std::string_view value)
   return ',' + jsonString(name) + ':' + jsonString(value);
 }
 
-std::string json(const std::string &path, tagcomp::MediaFile *media, const Arguments &arguments, const RecordingSource &source)
+std::string toJson(const std::string &path, tagcomp::MediaFile *media, const Arguments &arguments, const RecordingSource &source)
 {
   std::string out = "{\"file\":" + jsonString(path);
   if(!media) {
@@ -148,7 +148,7 @@ std::string json(const std::string &path, tagcomp::MediaFile *media, const Argum
   return out + '}';
 }
 
-void print(const std::string &path, tagcomp::MediaFile *media, const Arguments &arguments, const RecordingSource &source)
+void printText(const std::string &path, tagcomp::MediaFile *media, const Arguments &arguments, const RecordingSource &source)
 {
   std::cout << path << '\n';
   if(!media) {
@@ -236,9 +236,9 @@ int run(const std::vector<std::string> &words)
     }
     auto media = tagcomp::MediaFile::open(source);
     if(arguments.json)
-      std::cout << json(path, media ? &*media : nullptr, arguments, source) << '\n';
+      std::cout << toJson(path, media ? &*media : nullptr, arguments, source) << '\n';
     else
-      print(path, media ? &*media : nullptr, arguments, source);
+      printText(path, media ? &*media : nullptr, arguments, source);
     if(!media)
       succeeded = false;
     if(!arguments.cover.empty() && &path == &arguments.files.back() && (!media || !writeCover(*media, arguments.cover))) {
