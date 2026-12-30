@@ -3,6 +3,11 @@
 // ID3v2 tags have no file of their own among the formats of the library, so these are read from WAV files.
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "support/id3.h"
 #include "support/riff.h"
 #include "support/testfile.h"
@@ -155,6 +160,38 @@ TEST(Id3v2, UnsynchronisationIsUndone)
 
   TestFile single(wavWith(tag(4, frame(4, "APIC", unsynchronised(pictureContent(4, 3, image)), 0x02))));
   EXPECT_EQ(single.cover(), image);
+}
+
+TEST(Id3v2, TextThatIsTooLargeIsAbsentHoweverItIsWritten)
+{
+  tagcomp::Options limited;
+  limited.maxTextSize = 128;
+  const std::string large(200, 'x');
+  TagOptions unsynchronisation;
+  unsynchronisation.flags = 0x80;
+  // As it is, unsynchronised as a whole, and frame by frame.
+  const auto plain = [](const std::string &id, const std::string &value) { return text(3, id, value); };
+  const auto single = [](const std::string &id, const std::string &value) { return frame(4, id, byte(Utf8) + value, 0x02); };
+  const std::vector<std::function<Data(const std::vector<std::pair<std::string, std::string>> &)>> writers {
+    [&](const auto &fields) { Data frames; for(const auto &[id, value] : fields) frames += plain(id, value); return tag(3, frames); },
+    [&](const auto &fields) { Data frames; for(const auto &[id, value] : fields) frames += plain(id, value); return tag(3, frames, unsynchronisation); },
+    [&](const auto &fields) { Data frames; for(const auto &[id, value] : fields) frames += single(id, value); return tag(4, frames); },
+  };
+  for(std::size_t i = 0; i < writers.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(TestFile(wavWith(writers[i]({{"TIT2", large}, {"TALB", "Album"}})), limited).summary(), expected().album("Album"));
+    // The format of the audio counts as well, and 16 times the limit is enough for 20 of these with it.
+    const std::vector<std::pair<std::string, std::string>> many(100, {"TPE1", std::string(99, 'x')});
+    EXPECT_EQ(TestFile(wavWith(writers[i](many)), limited).media->tags().size(), 20U);
+  }
+}
+
+TEST(Id3v2, AnUnsynchronisedFrameThatIsTooLargeIsNotRead)
+{
+  const Data data = wavWith(tag(4, frame(4, "USLT", byte(Utf8) + "eng" + zeros(1) + std::string(2000000, 'x'), 0x02) + text(4, "TIT2", "Behind it")));
+  const TestFile file(data);
+  EXPECT_EQ(file.summary(), expected().title("Behind it"));
+  EXPECT_LT(file.source.bytesRead(), 200000U);
 }
 
 TEST(Id3v2, AnExtendedHeaderIsSkipped)

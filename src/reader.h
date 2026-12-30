@@ -45,6 +45,10 @@ public:
   /// The \p length bytes at \p offset, unless they are more than Options::maxTextSize or than what is left of 16 times as much.
   std::optional<Bytes> readText(std::uint64_t offset, std::uint64_t length);
 
+  /// Whether readText() may give \p length bytes, which count as given from then on. This is for text that is at hand already, in
+  /// something that was read whole or had to be decoded.
+  bool takeText(std::uint64_t length);
+
   /// Whether \p length bytes at \p offset lie inside the file.
   bool contains(std::uint64_t offset, std::uint64_t length) const;
 

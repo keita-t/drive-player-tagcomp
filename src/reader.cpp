@@ -67,10 +67,15 @@ std::optional<Bytes> Reader::read(std::uint64_t offset, std::size_t length, bool
 
 std::optional<Bytes> Reader::readText(std::uint64_t offset, std::uint64_t length)
 {
+  return takeText(length) ? read(offset, static_cast<std::size_t>(length)) : std::nullopt;
+}
+
+bool Reader::takeText(std::uint64_t length)
+{
   if(length > maxTextSize_ || length > remainingText_)
-    return std::nullopt;
+    return false;
   remainingText_ -= length;
-  return read(offset, static_cast<std::size_t>(length));
+  return true;
 }
 
 bool Reader::request(std::uint64_t offset, std::uint8_t *buffer, std::size_t length)

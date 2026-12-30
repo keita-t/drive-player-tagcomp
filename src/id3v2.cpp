@@ -124,8 +124,8 @@ public:
     return Bytes(begin, begin + static_cast<std::ptrdiff_t>(length));
   }
 
-  /// All of the part, if it is not larger than text may be.
-  std::optional<Bytes> readText() const { return decoded_ ? read(0, static_cast<std::size_t>(size_)) : in_->readText(offset_, size_); }
+  /// Whether the part is not larger than text may be. It counts as text of the file from then on.
+  bool takeText() const { return in_->takeText(size_); }
 
   /// The part with its unsynchronisation undone.
   std::optional<Part> resynchronise() const
@@ -290,7 +290,7 @@ public:
       if(size > frames.size() - position)
         return;
       if(wants(id)) {
-        if(const auto content = contentOf(frames.sub(position, size), version_ == 2 ? 0 : header[9]))
+        if(const auto content = contentOf(frames.sub(position, size), version_ == 2 ? 0 : header[9], !isPicture(id)))
           readFrame(id, *content);
       }
       position += size;
@@ -303,8 +303,9 @@ private:
   static bool isLanguageText(std::string_view id) { return id == "COMM" || id == "COM" || id == "USLT" || id == "ULT"; }
   static bool wants(std::string_view id) { return id[0] == 'T' || isPicture(id) || isLanguageText(id); }
 
-  /// The content of the frame \p part without what its format flags put before it, or nothing if it is compressed or encrypted.
-  std::optional<Part> contentOf(const Part &part, unsigned flags) const
+  /// The content of the frame \p part without what its format flags put before it, or nothing if it is compressed or encrypted, or
+  /// more text than a file may have.
+  std::optional<Part> contentOf(const Part &part, unsigned flags, bool isText) const
   {
     std::uint64_t skipped = 0;
     bool unsynchronised = false;
@@ -326,6 +327,9 @@ private:
     if(skipped > part.size())
       return std::nullopt;
     const Part content = part.sub(skipped, part.size() - skipped);
+    // Before it is decoded, which would read all of it.
+    if(isText && !content.takeText())
+      return std::nullopt;
     return unsynchronised ? content.resynchronise() : content;
   }
 
@@ -335,7 +339,7 @@ private:
       readPicture(id == "PIC", content);
       return;
     }
-    const auto bytes = content.readText();
+    const auto bytes = content.read(0, static_cast<std::size_t>(content.size()));
     if(!bytes || bytes->empty())
       return;
     const ByteView frame(*bytes);

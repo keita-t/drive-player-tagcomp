@@ -114,7 +114,7 @@ private:
           break;
         if(type == Tempo && data.size() == 3)
           tempos_.emplace_back(time, static_cast<std::uint32_t>(data.be(0, 3)));
-        else if(isFirst)
+        else if(isFirst && (type == TrackName || type == Copyright || type == Text) && in_.takeText(data.size()))
           readText(block, type, data);
       }
       else if(status == 0xF0 || status == 0xF7) {
@@ -142,7 +142,7 @@ private:
       block.add("TITLE", "Sequence/Track Name", fromUtf8OrLatin1(data));
     else if(type == Copyright)
       block.add("COPYRIGHT", "Copyright Notice", fromUtf8OrLatin1(data));
-    else if(type == Text)
+    else
       block.add("COMMENT", "Text Event", fromUtf8OrLatin1(data));
   }
 
