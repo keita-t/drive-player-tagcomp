@@ -132,6 +132,41 @@ TEST(Hostile, AFileFullOfTagsGivesNoMoreThanAProgramCanUse)
   }
 }
 
+TEST(Hostile, ANameThatIsSharedIsNotCopiedWithoutEnd)
+{
+  // A name of 20 kB for each of many values of one letter.
+  const std::string name(20000, 'n');
+  Data strings = byte(id3::Utf8) + name + '\0';
+  Data values;
+  for(int i = 0; i < 60; ++i) {
+    strings += Data("x\0", 2);
+    values += mp4::data(1, "x");
+  }
+  const Data id3 = riff::wav(riff::fmt() + riff::chunk("id3 ", id3::tag(4, id3::frame(4, "TXXX", strings) + id3::frame(4, "TXXX", strings) + id3::text(4, "TIT2", "Title"))));
+  Data freeForm;
+  Data named;
+  for(int i = 0; i < 100; ++i) {
+    freeForm += mp4::box("----", mp4::fullBox("mean", "com.apple.iTunes") + mp4::fullBox("name", name) + values);
+    named += mp4::box(be32(1), values);
+  }
+  const Data itunes = mp4::ftyp() + mp4::moov(mp4::udta(mp4::itunes(freeForm + mp4::item("\251nam", "Title"))));
+  const Data keys = mp4::fullBox("keys", be32(2) + be32(8 + name.size()) + "mdta" + name + be32(8 + 5) + "mdta" + "title");
+  const Data quickTime = mp4::ftyp() + mp4::moov(mp4::box("meta", mp4::handler("mdta") + keys + mp4::box("ilst", named + mp4::box(be32(2), mp4::data(1, "Title")))));
+
+  for(const Data &data : {id3, itunes, quickTime}) {
+    EXPECT_EQ(promises::broken(data), "");
+    tagcomp::MemorySource source(data.data(), data.size());
+    const auto file = tagcomp::MediaFile::open(source);
+    ASSERT_TRUE(file);
+    std::size_t size = 0;
+    for(const tagcomp::Tag &tag : file->tags())
+      size += tag.name.size() + tag.nativeName.size();
+    EXPECT_GT(file->tags().size(), 20U);
+    EXPECT_LE(size, 1024U * 1024);
+    EXPECT_EQ(file->tags().text("TITLE"), "Title") << "there is room for a name of a usual size behind them";
+  }
+}
+
 TEST(Hostile, AFileFullOfTextIsNotReadWhole)
 {
   tagcomp::Options options;

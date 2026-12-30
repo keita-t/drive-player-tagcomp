@@ -356,11 +356,13 @@ private:
     else if(isUserText(id)) {
       // A description, which says what the values are, and the values.
       const auto parts = values(frame.sub(1), encoding);
-      for(std::size_t i = 1; i < parts.size(); ++i) {
-        KnownName known = freeFormName(parts[0]);
-        known.preference += USER_TEXT;
-        block_.add(known, id + ':' + parts[0], parts[i]);
-      }
+      if(parts.size() < 2)
+        return;
+      KnownName known = freeFormName(parts[0]);
+      known.preference += USER_TEXT;
+      const std::string native = id + ':' + parts[0];
+      for(std::size_t i = 1; i < parts.size(); ++i)
+        block_.add(known, native, parts[i]);
     }
     else {
       const CodedName *code = findCode(FRAMES, id);

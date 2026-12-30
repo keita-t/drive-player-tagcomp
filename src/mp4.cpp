@@ -360,25 +360,34 @@ private:
     return names;
   }
 
+  /// What a name in a \c keys box means.
+  static KnownName meaningOf(std::string_view name)
+  {
+    constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
+    const bool isApples = name.substr(0, NAMESPACE.size()) == NAMESPACE;
+    KnownName known = freeFormName(isApples ? name.substr(NAMESPACE.size()) : name);
+    // Apple's devices say by this when a video was recorded, which is the date of the work and not only of the file.
+    if(isApples && known.name == "CREATIONTIME")
+      known = {"DATE", 3};
+    return known;
+  }
+
   void readNamedItems(const Box &items, const std::vector<std::string> &names)
   {
+    // Any number of items can have the same name.
+    std::vector<KnownName> meanings;
+    for(const std::string &name : names)
+      meanings.push_back(meaningOf(name));
     TagBlock block(tags_, TagForm::QuickTimeMetadata, QuickTimeMetadataBlock);
     for(const Box &item : boxesIn(items.dataStart, items.end, MAX_ITEMS)) {
       // The type of an item is the number of its name, counted from one.
       if(item.type < 1 || item.type > names.size())
         continue;
-      const std::string &name = names[item.type - 1];
       const auto data = dataOf(item);
       if(!data)
         continue;
-      constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
-      const bool isApples = name.compare(0, NAMESPACE.size(), NAMESPACE) == 0;
-      KnownName known = freeFormName(isApples ? std::string_view(name).substr(NAMESPACE.size()) : std::string_view(name));
-      // Apple's devices say by this when a video was recorded, which is the date of the work and not only of the file.
-      if(isApples && known.name == "CREATIONTIME")
-        known = {"DATE", 3};
       for(const Child &value : childrenOf(*data))
-        block.add(known, name, textOf(value));
+        block.add(meanings[item.type - 1], names[item.type - 1], textOf(value));
     }
   }
 
@@ -467,18 +476,25 @@ private:
   {
     std::string domain;
     std::string name;
+    std::string fullName;
+    KnownName known;
     for(const Child &part : childrenOf(item)) {
       // Both have a version and flags before the text.
       if(part.type == type("mean")) {
         domain = fromUtf8(part.data.sub(4));
+        fullName.clear();
       }
       else if(part.type == type("name")) {
         name = fromUtf8(part.data.sub(4));
+        fullName.clear();
       }
       else {
-        KnownName known = freeFormName(name);
-        known.preference += 10;
-        block.add(known, native + ':' + domain + ':' + name, textOf(part));
+        if(fullName.empty()) {
+          fullName = native + ':' + domain + ':' + name;
+          known = freeFormName(name);
+          known.preference += 10;
+        }
+        block.add(known, fullName, textOf(part));
       }
     }
   }
