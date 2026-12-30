@@ -270,10 +270,7 @@ private:
       if(valueAt + length > end)
         return;
       // An attribute with the number of a stream describes that and not the file.
-      if(stream == 0) {
-        const auto nameBytes = in_.read(position + RECORD_HEADER_SIZE, nameLength);
-        if(!nameBytes)
-          return;
+      if(const auto nameBytes = stream == 0 ? in_.readText(position + RECORD_HEADER_SIZE, nameLength) : std::nullopt) {
         const std::string name = fromUtf16Le(*nameBytes);
         if(name == "WM/Picture") {
           if(const auto prefix = in_.read(valueAt, static_cast<std::size_t>(std::min(length, PICTURE_PREFIX_SIZE))))

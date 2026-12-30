@@ -121,6 +121,20 @@ TEST(Ogg, ACommentThatIsTooLargeIsReadAsFarAsItMayBe)
   EXPECT_EQ(file.media->tags().size(), 1U);
 }
 
+TEST(Ogg, TheCommentsOfAllStreamsHaveALimit)
+{
+  tagcomp::Options options;
+  options.maxTextSize = 128;
+  Data headers;
+  Data comments;
+  for(std::uint32_t i = 0; i < 24; ++i) {
+    headers += begin(i, vorbisHeader());
+    comments += page(i, 1, 0, {vorbisComment({{"TITLE", std::string(94, 'x')}})});
+  }
+  EXPECT_EQ(TestFile(headers + comments).media->tags().size(), 24U);
+  EXPECT_EQ(TestFile(headers + comments, options).media->tags().size(), 16U) << "16 times as much as one can have";
+}
+
 TEST(Ogg, APageWithAWrongChecksumDoesNotTimeTheFile)
 {
   PageOptions wrong;

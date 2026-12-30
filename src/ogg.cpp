@@ -222,7 +222,7 @@ public:
     for(const std::uint32_t serial : order_) {
       const Stream &stream = streams_.at(serial);
       const auto offset = stream.comment ? stream.codec->commentOffset(*stream.comment) : std::nullopt;
-      if(!offset)
+      if(!offset || !in_.takeText(stream.comment->size()))
         continue;
       TagBlock block(tags_, TagForm::VorbisComment, index++);
       readVorbisComment(ByteView(*stream.comment).sub(*offset), block, pictures_);
