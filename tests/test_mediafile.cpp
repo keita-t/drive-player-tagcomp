@@ -190,6 +190,17 @@ TEST(MediaFile, AnExceptionOfASourceReachesTheCaller)
   EXPECT_THROW(tagcomp::MediaFile::open(source), std::runtime_error);
 }
 
+TEST(MediaFile, CanKeepItsSource)
+{
+  const Data data = samples::read("sample.mka");
+  auto file = tagcomp::MediaFile::open(std::make_unique<tagcomp::MemorySource>(data.data(), data.size()));
+  ASSERT_TRUE(file);
+  const tagcomp::MediaFile moved = std::move(*file);
+  EXPECT_EQ(moved.tags().text("TITLE"), "Sample title");
+  file = tagcomp::MediaFile::open(std::make_unique<tagcomp::MemorySource>(data.data(), 0));
+  EXPECT_FALSE(file);
+}
+
 TEST(MediaFile, CanBeMoved)
 {
   TestFile file(build::riff::wav(build::riff::fmt() + build::riff::info({{"INAM", "Title"}}) + build::riff::data(320)));

@@ -133,7 +133,7 @@ public:
   }
 
 private:
-  // The source of a file that was opened by its path. The reader below refers to it.
+  // The source, unless it belongs to somebody else. The reader below refers to it.
   std::unique_ptr<Source> owned_;
   bool allPicturesFound_ = false;
 
@@ -158,14 +158,18 @@ std::optional<MediaFile> MediaFile::open(Source &source, const Options &options)
   return MediaFile(std::move(implementation));
 }
 
-std::optional<MediaFile> MediaFile::open(const std::filesystem::path &path, const Options &options)
+std::optional<MediaFile> MediaFile::open(std::unique_ptr<Source> source, const Options &options)
 {
-  auto source = std::make_unique<FileSource>(path);
   Source &file = *source;
   auto implementation = std::make_unique<Implementation>(std::move(source), file, options);
   if(!implementation->open())
     return std::nullopt;
   return MediaFile(std::move(implementation));
+}
+
+std::optional<MediaFile> MediaFile::open(const std::filesystem::path &path, const Options &options)
+{
+  return open(std::make_unique<FileSource>(path), options);
 }
 
 Format MediaFile::format() const

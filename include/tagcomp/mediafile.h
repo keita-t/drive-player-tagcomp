@@ -73,6 +73,9 @@ public:
   /// library does not read files of this format.
   static std::optional<MediaFile> open(Source &source, const Options &options = {});
 
+  /// Opens the file of \p source, which the returned object keeps as long as it needs it.
+  static std::optional<MediaFile> open(std::unique_ptr<Source> source, const Options &options = {});
+
   /// Opens a file of the local file system.
   static std::optional<MediaFile> open(const std::filesystem::path &path, const Options &options = {});
 
