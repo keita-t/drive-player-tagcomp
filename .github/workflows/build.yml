@@ -219,7 +219,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(sed -n 's/^  VERSION \(.*\)$/\1/p' CMakeLists.txt)"
+          version="$(sed -n 's/^  VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt)"
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "$GITHUB_REF_NAME does not name version $version" >&2; exit 1; }
           git archive --format=tar.gz --prefix="tagcomp-$version/" --output="tagcomp-$version.tar.gz" HEAD
           sha256sum "tagcomp-$version.tar.gz" | tee SHA256SUMS
