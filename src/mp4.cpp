@@ -594,11 +594,52 @@ private:
     }
   }
 
-  /// The length of a file whose movie header was written before its media: the one stated for all fragments, or the sum of a
-  /// segment index, which is between the movie box, that ends at \p position, and the first fragment.
+  /// What a segment index says of its track.
+  struct Index {
+    double length = 0;           ///< how long the media play that it covers, in milliseconds
+    std::uint64_t mediaEnd = 0;  ///< where in the file they end
+  };
+
+  /// The index with the data \p data, which end at \p end.
+  static Index indexIn(ByteView data, std::uint64_t end)
+  {
+    // A version and flags, the ID of the track, the time scale, the earliest time and the offset from the index to its media, a
+    // reserved number, the number of references and for each its size below a bit for its kind, its length and three more bit fields.
+    const std::uint32_t scale = data.be32(8);
+    const std::size_t references = data[0] == 0 ? 20 : 28;
+    const std::size_t count = data.be16(references + 2);
+    std::uint64_t length = 0;
+    Index index;
+    index.mediaEnd = saturatingAdd(end, data[0] == 0 ? data.be32(16) : data.be64(20));
+    for(std::size_t i = 0; i < count; ++i) {
+      index.mediaEnd = saturatingAdd(index.mediaEnd, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
+      length += data.be32(references + 4 + 12 * i + 4);
+    }
+    if(scale > 0)
+      index.length = static_cast<double>(length) * 1000.0 / scale;
+    return index;
+  }
+
+  /// Whether nothing at \p position and behind it plays: there is only the index for random access, padding and the like.
+  bool isBehindMedia(std::uint64_t position)
+  {
+    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
+      if(!in_.contains(position, 8))
+        return true;
+      const auto box = boxAt(position, in_.size());
+      if(!box || box->type == type("moof") || box->type == type("mdat") || box->type == type("sidx") || box->type == type("styp"))
+        return false;
+      position = box->end;
+    }
+    return false;
+  }
+
+  /// The length of a file whose movie header was written before its media: the one stated for all fragments, or that of the segment
+  /// indexes, which are between the movie box, that ends at \p position, and the first fragment.
   ///
-  /// An index can also be for the first segment only, with one more before each of the others. They are as many as a file has
-  /// segments, so its length stays open.
+  /// Every track can have an index, and the longest track counts. The index of one that ends early ends early as well. Indexes can
+  /// also be for the first segment only, with further ones before each of the others. They are as many as a file has segments, so
+  /// its length stays open.
   void readFragmentedLength(const Box *extends, std::uint64_t position)
   {
     if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
@@ -607,40 +648,26 @@ private:
           setDuration(static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_);
       }
     }
-    std::optional<Box> index;
-    for(std::size_t i = 0; i < MAX_BOXES && !duration() && !index; ++i) {
+    if(duration())
+      return;
+    Index longest;
+    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
       const auto box = boxAt(position, in_.size());
       if(!box || box->type == type("moof") || box->type == type("mdat"))
-        return;
-      if(box->type == type("sidx"))
-        index = box;
+        break;
+      if(box->type == type("sidx")) {
+        const auto data = dataOf(*box);
+        if(!data)
+          return;
+        const Index index = indexIn(*data, box->end);
+        longest.length = std::max(longest.length, index.length);
+        longest.mediaEnd = std::max(longest.mediaEnd, index.mediaEnd);
+      }
       position = box->end;
     }
-    const auto bytes = index ? dataOf(*index) : std::nullopt;
-    if(!bytes)
-      return;
-    // A version and flags, the ID of the reference, the time scale, the earliest time and the first offset, a reserved number,
-    // the number of references and for each its size below a bit for its kind, its length and three more bit fields.
-    const ByteView data(*bytes);
-    const std::uint32_t scale = data.be32(8);
-    const std::size_t references = data[0] == 0 ? 20 : 28;
-    const std::size_t count = data.be16(references + 2);
-    std::uint64_t length = 0;
-    // Where the media of the index end. They start at the first offset, counted from the end of the index.
-    std::uint64_t end = saturatingAdd(index->end, data[0] == 0 ? data.be32(16) : data.be64(20));
-    for(std::size_t i = 0; i < count; ++i) {
-      end = saturatingAdd(end, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
-      length += data.be32(references + 4 + 12 * i + 4);
-    }
-    if(scale == 0)
-      return;
-    // Behind all media there is nothing but the boxes for random access.
-    if(end < in_.size()) {
-      const auto next = boxAt(end, in_.size());
-      if(!next || next->type != type("mfra"))
-        return;
-    }
-    setDuration(static_cast<double>(length) * 1000.0 / scale);
+    // A source that has failed can have kept the index of a longer track.
+    if(longest.length > 0 && in_.isComplete() && isBehindMedia(longest.mediaEnd))
+      setDuration(longest.length);
   }
 
   std::uint32_t timeScale_ = 0;

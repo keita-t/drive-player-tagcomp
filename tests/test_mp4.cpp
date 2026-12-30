@@ -252,6 +252,54 @@ TEST(Mp4, AnIndexOfASegmentIsNotThatOfTheFile)
   EXPECT_EQ(cut.summary(), Summary().duration(1000)) << "a file that is cut off keeps the length it states";
 }
 
+TEST(Mp4, TheLongestTrackTimesAFragmentedFile)
+{
+  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)));
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  // An index of so many fragments, one second each, that starts so many bytes behind the index.
+  const auto index = [&](std::uint32_t track, std::size_t fragments, std::size_t offset) {
+    Data references;
+    for(std::size_t i = 0; i < fragments; ++i)
+      references += be32(fragment.size()) + be32(1000) + be32(0);
+    return fullBox("sidx", be32(track) + be32(1000) + be32(0) + be32(offset) + be16(0) + be16(fragments) + references);
+  };
+  const Data fragments = fragment + fragment + fragment;
+  // A track that ends after the first of three fragments, before and behind the one that goes on.
+  const Data shortFirst = index(1, 1, index(2, 3, 0).size()) + index(2, 3, 0);
+  const Data shortLast = index(1, 3, index(2, 1, 0).size()) + index(2, 1, 0);
+  for(const Data &indexes : {shortFirst, shortLast}) {
+    EXPECT_EQ(TestFile(start + indexes + fragments).summary(), Summary().duration(3000));
+    EXPECT_EQ(TestFile(start + indexes + fragments + fragment).summary(), Summary()) << "neither is for the last fragment";
+  }
+
+  // The source gives the first index and not the second.
+  const TestFile whole(start + shortFirst + fragments, exactReads());
+  EXPECT_EQ(whole.summary(), Summary().duration(3000));
+  for(std::size_t reads = 0; reads < whole.source.reads.size(); ++reads) {
+    const TestFile file(whole.data, exactReads(), reads);
+    EXPECT_TRUE(!file || file.summary() == Summary()) << reads;
+  }
+}
+
+TEST(Mp4, WhatDoesNotPlayCanFollowTheFragments)
+{
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(fragment.size()) + be32(1000) + be32(0));
+  const Data segment = index + fragment;
+  const Data start = ftyp() + moov(mvhd(lasting(1000, 0))) + segment;
+  const Data randomAccess = box("mfra", zeros(100));
+  for(const Data &rest : {box("free", zeros(8)), box("free", zeros(8)) + randomAccess, box("skip") + box("uuid", zeros(20)) + randomAccess, randomAccess + box("free"), zeros(5)})
+    EXPECT_EQ(TestFile(start + rest).summary(), Summary().duration(1000)) << rest.size();
+  EXPECT_EQ(TestFile(start + box("free", zeros(8)) + segment).summary(), Summary());
+  EXPECT_EQ(TestFile(start + box("emsg", zeros(20)) + fragment).summary(), Summary());
+  Data padding;
+  for(int i = 0; i < 2000; ++i)
+    padding += box("free");
+  const TestFile file(start + padding, exactReads());
+  EXPECT_EQ(file.summary(), Summary()) << "nobody knows what is behind that";
+  EXPECT_LT(file.source.reads.size(), 200U);
+}
+
 TEST(Mp4, WhatFollowsTheIndexHasToBeKnown)
 {
   const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(200008) + be32(5000) + be32(0));
