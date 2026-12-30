@@ -2,6 +2,17 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
+## Unreleased
+
+- The command no longer replaces a file it reads when `--cover` names it, does not empty the file for the cover when that cannot be
+  read, and notices when a disk is full
+- An MP4 file with an index for every segment has no length, instead of that of its first segment
+- A MIDI file has no length when the source fails between two tracks, and a compressed WAV file has none when it fails at the number
+  of samples
+- `Options::maxTextSize` counts for unsynchronised ID3v2 tags and for MIDI files as well
+- A string of QuickTime's user data that starts with "data" is read
+- The documentation says that `readPicture()` can ask a source for the same bytes again
+
 ## 1.0.0
 
 The first version. It reads the tags, the pictures and the length of these files, and never writes to one:
