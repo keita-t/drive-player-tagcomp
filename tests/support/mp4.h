@@ -22,6 +22,8 @@ inline Data fullBox(const Data &type, const Data &data, unsigned version = 0) { 
 inline Data ftyp(const std::string &brand = "isom") { return box("ftyp", brand + be32(512) + brand); }
 inline Data mdat(std::size_t size) { return box("mdat", media(size)); }
 inline Data trak(std::size_t size) { return box("trak", media(size)); }
+/// A track that has nothing but its header.
+inline Data track(std::uint32_t id, unsigned version = 0) { return box("trak", fullBox("tkhd", zeros(version == 1 ? 16 : 8) + be32(id) + zeros(68), version)); }
 inline Data moov(const Data &children) { return box("moov", children); }
 inline Data udta(const Data &children) { return box("udta", children); }
 
@@ -37,6 +39,22 @@ inline Data mvhd(const MovieHeader &header)
 {
   const int width = header.version == 1 ? 8 : 4;
   return fullBox("mvhd", big(header.created, width) + big(0, width) + be32(header.timeScale) + big(header.duration, width) + zeros(80), header.version);
+}
+
+struct Reference {
+  std::size_t size = 0;
+  std::uint32_t duration = 0;
+  /// Whether it is to another index and not to media.
+  bool isIndex = false;
+};
+
+/// A segment index with times in milliseconds, whose first reference is to what is \p offset bytes behind it.
+inline Data sidx(std::uint32_t track, std::uint32_t start, std::size_t offset, const std::vector<Reference> &references)
+{
+  Data out;
+  for(const Reference &reference : references)
+    out += be32((reference.isIndex ? 0x80000000U : 0U) | reference.size) + be32(reference.duration) + be32(0);
+  return fullBox("sidx", be32(track) + be32(1000) + be32(start) + be32(offset) + be16(0) + be16(references.size()) + out);
 }
 
 inline Data handler(const std::string &type) { return fullBox("hdlr", zeros(4) + type + zeros(13)); }

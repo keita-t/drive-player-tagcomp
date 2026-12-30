@@ -281,6 +281,60 @@ TEST(Mp4, TheLongestTrackTimesAFragmentedFile)
   }
 }
 
+TEST(Mp4, ATrackCanHaveSeveralIndexes)
+{
+  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)) + track(1));
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  const std::size_t indexSize = sidx(1, 0, 0, {{}}).size();
+  // One index for each fragment, all of them before the first fragment. The clock is at an hour when they start.
+  const auto indexes = [&](std::size_t count) {
+    Data out;
+    for(std::size_t i = 0; i < count; ++i)
+      out += sidx(1, static_cast<std::uint32_t>(3600000 + 2000 * i), (count - 1 - i) * indexSize + i * fragment.size(), {{fragment.size(), 2000}});
+    return out;
+  };
+  const auto fragments = [&](std::size_t count) {
+    Data out;
+    for(std::size_t i = 0; i < count; ++i)
+      out += fragment;
+    return out;
+  };
+  EXPECT_EQ(TestFile(start + indexes(3) + fragments(3)).summary(), Summary().duration(6000));
+  EXPECT_EQ(TestFile(start + indexes(3) + fragments(4)).summary(), Summary());
+  EXPECT_EQ(TestFile(start + indexes(200) + fragments(200)).summary(), Summary()) << "more than are looked at";
+
+  Data damaged = indexes(3);
+  damaged.replace(16, 4, zeros(4));
+  EXPECT_EQ(TestFile(start + damaged + fragments(3)).summary(), Summary()) << "the first index has no time scale";
+
+  // An index of these indexes, whose length is theirs once more.
+  const Data parent = sidx(1, 3600000, 0, {{indexSize, 2000, true}, {indexSize, 2000, true}, {indexSize + 3 * fragment.size(), 2000, true}});
+  EXPECT_EQ(TestFile(start + parent + indexes(3) + fragments(3)).summary(), Summary().duration(6000));
+}
+
+TEST(Mp4, ATrackCanStartLate)
+{
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  const Data first = sidx(1, 0, sidx(2, 0, 0, {{}}).size(), {{fragment.size(), 5000}});
+  const Data second = sidx(2, 3000, 0, {{fragment.size(), 4000}});
+  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0)) + track(1) + track(2)) + first + second + fragment).summary(), Summary().duration(7000));
+}
+
+TEST(Mp4, ATrackWithoutAnIndexLeavesTheLengthOpen)
+{
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  const Data index = sidx(7, 0, 0, {{fragment.size(), 5000}});
+  const auto summary = [&](const Data &boxes) { return TestFile(ftyp() + moov(mvhd(lasting(1000, 0)) + boxes) + index + fragment).summary(); };
+  for(const unsigned version : {0U, 1U}) {
+    EXPECT_EQ(summary(track(7, version)), Summary().duration(5000)) << version;
+    EXPECT_EQ(summary(track(7, version) + track(8, version)), Summary()) << version;
+    EXPECT_EQ(summary(track(8, version) + track(7, version)), Summary()) << version;
+  }
+  EXPECT_EQ(summary(track(1)), Summary().duration(5000)) << "the index of the only track, by another number";
+  EXPECT_EQ(summary(track(7) + trak(500)), Summary()) << "a track without a header";
+  EXPECT_EQ(summary(track(7) + track(8) + box("mvex", fullBox("mehd", be32(6000)))), Summary().duration(6000)) << "the length that is stated for all of them";
+}
+
 TEST(Mp4, WhatDoesNotPlayCanFollowTheFragments)
 {
   const Data fragment = box("moof", zeros(8)) + mdat(1000);

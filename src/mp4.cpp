@@ -229,7 +229,7 @@ public:
     }
     readMovieHeader(find(children, type("mvhd")));
     if(!duration())
-      readFragmentedLength(find(children, type("mvex")), movie->end);
+      readFragmentedLength(children, movie->end);
     return true;
   }
 
@@ -594,30 +594,56 @@ private:
     }
   }
 
-  /// What a segment index says of its track.
+  /// What a segment index says of the media it covers.
   struct Index {
-    double length = 0;           ///< how long the media play that it covers, in milliseconds
+    std::uint32_t track = 0;     ///< the ID of the track they are in
+    double start = 0;            ///< when they begin to play, in milliseconds
+    double end = 0;              ///< when they have played
     std::uint64_t mediaEnd = 0;  ///< where in the file they end
   };
 
-  /// The index with the data \p data, which end at \p end.
-  static Index indexIn(ByteView data, std::uint64_t end)
+  /// The index with the data \p data, which end at \p end, or nothing if it does not tell the time.
+  static std::optional<Index> indexIn(ByteView data, std::uint64_t end)
   {
     // A version and flags, the ID of the track, the time scale, the earliest time and the offset from the index to its media, a
     // reserved number, the number of references and for each its size below a bit for its kind, its length and three more bit fields.
+    const bool isLong = data[0] != 0;
     const std::uint32_t scale = data.be32(8);
-    const std::size_t references = data[0] == 0 ? 20 : 28;
+    if(scale == 0)
+      return std::nullopt;
+    const std::uint64_t start = isLong ? data.be64(12) : data.be32(12);
+    const std::size_t references = isLong ? 28 : 20;
     const std::size_t count = data.be16(references + 2);
     std::uint64_t length = 0;
-    Index index;
-    index.mediaEnd = saturatingAdd(end, data[0] == 0 ? data.be32(16) : data.be64(20));
+    std::uint64_t mediaEnd = saturatingAdd(end, isLong ? data.be64(20) : data.be32(16));
     for(std::size_t i = 0; i < count; ++i) {
-      index.mediaEnd = saturatingAdd(index.mediaEnd, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
+      mediaEnd = saturatingAdd(mediaEnd, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
       length += data.be32(references + 4 + 12 * i + 4);
     }
-    if(scale > 0)
-      index.length = static_cast<double>(length) * 1000.0 / scale;
-    return index;
+    const auto milliseconds = [scale](std::uint64_t time) { return static_cast<double>(time) * 1000.0 / scale; };
+    return Index {data.be32(4), milliseconds(start), milliseconds(saturatingAdd(start, length)), mediaEnd};
+  }
+
+  /// Whether \p indexes have one for every track among \p boxes, those of the movie box. The only track of a file needs none with its
+  /// ID, as there is no other the index could be for.
+  bool haveAllTracks(const std::vector<Index> &indexes, const std::vector<Box> &boxes)
+  {
+    // The header is the first box of a track in all but a few files.
+    constexpr std::size_t MAX_BOXES_OF_TRACK = 4;
+    std::size_t tracks = 0;
+    bool haveAll = true;
+    for(const Box &box : boxes) {
+      if(box.type != type("trak"))
+        continue;
+      ++tracks;
+      const auto parts = boxesIn(box.dataStart, box.end, MAX_BOXES_OF_TRACK);
+      const Box *header = find(parts, type("tkhd"));
+      const auto data = header ? dataOf(*header) : std::nullopt;
+      // The ID is behind a version, flags and two times, which have more room in version 1.
+      const std::uint32_t id = data ? ByteView(*data).be32((*data)[0] == 1 ? 20 : 12) : 0;
+      haveAll = haveAll && std::any_of(indexes.begin(), indexes.end(), [id](const Index &index) { return index.track == id; });
+    }
+    return haveAll || tracks == 1;
   }
 
   /// Whether nothing at \p position and behind it plays: there is only the index for random access, padding and the like.
@@ -634,14 +660,15 @@ private:
     return false;
   }
 
-  /// The length of a file whose movie header was written before its media: the one stated for all fragments, or that of the segment
-  /// indexes, which are between the movie box, that ends at \p position, and the first fragment.
+  /// The length of a file whose movie header was written before its media: the one that the movie box, whose boxes are \p boxes, states
+  /// for all fragments, or that of the segment indexes, which are between its end, \p position, and the first fragment.
   ///
-  /// Every track can have an index, and the longest track counts. The index of one that ends early ends early as well. Indexes can
-  /// also be for the first segment only, with further ones before each of the others. They are as many as a file has segments, so
-  /// its length stays open.
-  void readFragmentedLength(const Box *extends, std::uint64_t position)
+  /// A track can have several indexes, one after the other or one for others, and each of them says when its media play. Every track
+  /// needs one, because any could be the longest. Indexes can also be for the first segment only, with further ones before each of the
+  /// others. They are as many as a file has segments, so its length stays open.
+  void readFragmentedLength(const std::vector<Box> &boxes, std::uint64_t position)
   {
+    const Box *extends = find(boxes, type("mvex"));
     if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
       for(const Child &child : childrenOf(*data)) {
         if(child.type == type("mehd"))
@@ -650,24 +677,32 @@ private:
     }
     if(duration())
       return;
-    Index longest;
+    std::vector<Index> indexes;
     for(std::size_t i = 0; i < MAX_BOXES; ++i) {
       const auto box = boxAt(position, in_.size());
       if(!box || box->type == type("moof") || box->type == type("mdat"))
         break;
       if(box->type == type("sidx")) {
+        // The media of one that cannot be read could play first or last.
         const auto data = dataOf(*box);
-        if(!data)
+        const auto index = data ? indexIn(*data, box->end) : std::nullopt;
+        if(!index)
           return;
-        const Index index = indexIn(*data, box->end);
-        longest.length = std::max(longest.length, index.length);
-        longest.mediaEnd = std::max(longest.mediaEnd, index.mediaEnd);
+        indexes.push_back(*index);
       }
       position = box->end;
     }
-    // A source that has failed can have kept the index of a longer track.
-    if(longest.length > 0 && in_.isComplete() && isBehindMedia(longest.mediaEnd))
-      setDuration(longest.length);
+    if(indexes.empty() || !haveAllTracks(indexes, boxes))
+      return;
+    Index whole = indexes.front();
+    for(const Index &index : indexes) {
+      whole.start = std::min(whole.start, index.start);
+      whole.end = std::max(whole.end, index.end);
+      whole.mediaEnd = std::max(whole.mediaEnd, index.mediaEnd);
+    }
+    // A source that has failed can have kept an index.
+    if(isBehindMedia(whole.mediaEnd) && in_.isComplete())
+      setDuration(whole.end - whole.start);
   }
 
   std::uint32_t timeScale_ = 0;

@@ -6,8 +6,8 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
 
 - The command no longer replaces a file it reads when `--cover` names it, does not empty the file for the cover when that cannot be
   read, and notices when a disk is full
-- An MP4 file with an index for every segment has no length, instead of that of its first segment, and one with an index for every
-  track has that of the longest track, instead of that of the first
+- An MP4 file with an index for every segment has no length, instead of that of its first segment. All indexes before the first
+  segment count, instead of the first one, and there is no length when a track has none
 - A MIDI file has no length when the source fails between two tracks, and a compressed WAV file has none when it fails at the number
   of samples
 - `Options::maxTextSize` counts for unsynchronised ID3v2 tags, for MIDI files, for the names of ASF attributes and for all streams of
