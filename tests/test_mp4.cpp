@@ -184,6 +184,18 @@ TEST(Mp4, AnItemCanBeWhereAUserDataStringBelongs)
   EXPECT_EQ(TestFile(file(item("\251nam", "Boxed title"))).summary(), minute().title("Boxed title"));
 }
 
+TEST(Mp4, AUserDataStringCanStartLikeAnItem)
+{
+  for(const std::string title : {"data", "database", "data \u6771\u4EAC"}) {
+    for(const bool sizeCountsAll : {false, true}) {
+      for(const unsigned language : {UND, MAC_ENGLISH})
+        EXPECT_EQ(TestFile(file(userText("\251nam", title, language, sizeCountsAll))).summary(), minute().title(title)) << sizeCountsAll << language;
+    }
+  }
+  const std::string large(300000, 'x');
+  EXPECT_EQ(TestFile(file(item("\251nam", large))).text("TITLE"), large) << "an item whose size starts like that of a string";
+}
+
 TEST(Mp4, TheMovieHeaderHasTheLength)
 {
   EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(90000, 90000ULL * 7200, 1)))).summary(), Summary().duration(7200000));

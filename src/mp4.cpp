@@ -512,7 +512,10 @@ private:
     const CodedBox *text = findBox(TEXTS, boxType);
     const KnownName known = text ? KnownName {std::string(text->name), text->preference} : KnownName {};
     TagBlock block(tags_, TagForm::QuickTimeUserData, UserDataBlock);
-    if(data.be32(4) == type("data")) {
+    // Text can start with these letters as well. It is as long as they are at least, and a box with that for the start of its size would
+    // be far larger than the one it is in.
+    const bool isText = data.be16(0) >= 4 && data.be32(0) > data.size();
+    if(data.be32(4) == type("data") && !isText) {
       for(const Child &value : childrenOf(data))
         block.add(known, nativeName(boxType), textOf(value, boxType));
       return;
