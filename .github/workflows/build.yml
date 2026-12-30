@@ -10,12 +10,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      fuzz-minutes:
+        description: How many minutes the fuzzer runs
+        default: '3'
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the one before. Every commit of the main branch gets a result: a runner with macOS can take
+# longer to come than the next push.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -163,7 +169,7 @@ jobs:
   fuzz:
     name: Fuzzer
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -171,14 +177,19 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DTAGCOMP_BUILD_FUZZER=ON \
-              -DTAGCOMP_BUILD_TESTS=OFF -DTAGCOMP_BUILD_TOOLS=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DTAGCOMP_BUILD_FUZZER=ON
           cmake --build build
 
-      - name: Look for bytes the library cannot stand
+      - name: Collect the files of the tests
         run: |
           mkdir corpus
-          build/fuzz/tagcomp-fuzzer -fork=4 -max_total_time=180 -timeout=10 -rss_limit_mb=2048 corpus tests/data
+          TAGCOMP_KEEP_FILES=corpus build/tests/tagcomp-tests --gtest_brief=1
+          ls corpus | wc -l
+
+      - name: Look for bytes the library cannot stand
+        env:
+          MINUTES: ${{ inputs.fuzz-minutes || '3' }}
+        run: build/fuzz/tagcomp-fuzzer -fork=4 -max_total_time=$((MINUTES * 60)) -timeout=10 -rss_limit_mb=2048 corpus tests/data
 
       - name: Keep what it has found
         if: failure()

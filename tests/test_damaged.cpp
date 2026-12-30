@@ -86,6 +86,52 @@ TEST_P(Damaged, ASourceThatGivesUpIsLeftAlone)
     ASSERT_EQ(promises::broken(whole, small(), reads), "") << reads;
 }
 
+TEST(Hostile, AFileFullOfTagsGivesNoMoreThanAProgramCanUse)
+{
+  ogg::Fields fields;
+  for(int i = 0; i < 60000; ++i)
+    fields.emplace_back(i % 2 ? "ALBUM ARTIST" : "ALBUMARTIST", "x");
+  const auto pageOf = [](std::uint32_t sequence, const Data &packet, bool begins, bool continued, bool unfinished) {
+    ogg::PageOptions options;
+    options.beginsStream = begins;
+    options.continued = continued;
+    options.unfinished = unfinished;
+    return ogg::page(1, sequence, 0, {packet}, options);
+  };
+  Data comment = ogg::vorbisComment(fields);
+  comment.resize(comment.size() / 255 * 255 + 1);
+  Data ogg = pageOf(0, ogg::vorbisHeader(), true, false, false);
+  std::uint32_t sequence = 1;
+  constexpr std::size_t PAGE = 255 * 255;
+  for(std::size_t i = 0; i < comment.size(); i += PAGE, ++sequence)
+    ogg += pageOf(sequence, comment.substr(i, PAGE), false, i > 0, i + PAGE < comment.size());
+
+  Data info;
+  for(int i = 0; i < 100000; ++i) {
+    Data name(4, ' ');
+    for(int j = 0, rest = i; j < 4; ++j, rest /= 90)
+      name[static_cast<std::size_t>(j)] = static_cast<char>('!' + rest % 90);
+    info += name + le32(2) + "x" + '\0';
+  }
+  const Data list = "INFO" + info;
+  const Data wav = riff::wav(riff::fmt() + "LIST" + le32(list.size()) + list);
+
+  Data strings = byte(3);
+  for(int i = 0; i < 500000; ++i)
+    strings += Data("x\0", 2);
+  const Data frames = id3::frame(3, "TPE1", strings) + id3::frame(3, "TPE2", strings) + id3::frame(3, "TCOM", strings);
+  const Data id3 = riff::wav(riff::fmt() + riff::chunk("id3 ", id3::tag(3, frames)));
+
+  for(const Data &data : {ogg, wav, id3}) {
+    EXPECT_EQ(promises::broken(data), "");
+    tagcomp::MemorySource source(data.data(), data.size());
+    const auto file = tagcomp::MediaFile::open(source);
+    ASSERT_TRUE(file);
+    EXPECT_GT(file->tags().size(), 5000U);
+    EXPECT_LE(file->tags().size(), 10000U);
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(Samples, Damaged, testing::ValuesIn(NAMES), [](const auto &test) {
   std::string name = test.param;
   for(char &c : name) {

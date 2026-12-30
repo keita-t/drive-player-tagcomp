@@ -11,6 +11,10 @@ namespace tagcomp {
 
 void TagBlock::add(const KnownName &known, std::string_view nativeName, std::string_view value, std::string_view language)
 {
+  // A tag takes far more memory than the few bytes of the file that can make one. Tagged files have less than a hundred.
+  constexpr std::size_t MAX_TAGS = 10000;
+  if(tags_.size() >= MAX_TAGS)
+    return;
   Tag tag;
   tag.value = trimmed(value);
   if(tag.value.empty())

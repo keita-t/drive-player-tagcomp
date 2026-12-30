@@ -27,6 +27,9 @@ constexpr int MAX_FRAMES = 4096;
 // A tag or a frame that is unsynchronised has to be decoded in memory before anything in it can be found.
 constexpr std::uint64_t MAX_DECODED_SIZE = 64 * 1024 * 1024;
 
+// Strings looked at in one frame, most of which have one.
+constexpr std::size_t MAX_STRINGS = 4096;
+
 // How much of a picture frame is read to find where its image starts.
 constexpr std::uint64_t PICTURE_PREFIX_SIZE = 4096;
 
@@ -164,7 +167,7 @@ std::vector<ByteView> strings(ByteView text, unsigned encoding)
   std::vector<ByteView> result;
   const std::size_t step = isWide(encoding) ? 2 : 1;
   std::size_t begin = 0;
-  for(std::size_t i = 0; i + step <= text.size(); i += step) {
+  for(std::size_t i = 0; i + step <= text.size() && result.size() < MAX_STRINGS; i += step) {
     if(text[i] == 0 && text[i + step - 1] == 0) {
       result.push_back(text.sub(begin, i - begin));
       begin = i + step;

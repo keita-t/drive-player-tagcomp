@@ -3,7 +3,11 @@
 #define TAGCOMP_TESTS_SUPPORT_TESTFILE_H
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <ostream>
@@ -99,12 +103,25 @@ private:
   const build::Data &data_;
 };
 
+/// Writes \p data into the folder that the environment variable TAGCOMP_KEEP_FILES names, if there is one. The fuzzer starts from the
+/// files of the tests, which show it every structure the library knows.
+inline void keep(const build::Data &data)
+{
+  constexpr std::size_t LARGEST = 20000;
+  const char *folder = std::getenv("TAGCOMP_KEEP_FILES");
+  if(!folder || data.size() > LARGEST)
+    return;
+  std::ofstream out(std::filesystem::path(folder) / std::to_string(std::hash<build::Data>()(data)), std::ios::binary);
+  out.write(data.data(), static_cast<std::streamsize>(data.size()));
+}
+
 /// A file that is opened from bytes in memory.
 class TestFile {
 public:
   explicit TestFile(build::Data bytes, const tagcomp::Options &options = {}, std::size_t maxReads = std::numeric_limits<std::size_t>::max()) :
     data(std::move(bytes)), source(data)
   {
+    keep(data);
     source.maxReads = maxReads;
     media = tagcomp::MediaFile::open(source, options);
   }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include <algorithm>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,7 +126,7 @@ public:
 
 private:
   /// The chunks up to \p end. The walk stops where no chunk header is and after a chunk that ends at or behind \p end.
-  /// \p longDataSize is the real size of the data chunk of a long form, where its header does not hold it.
+  /// In a \p longForm, a chunk of its own holds the size of a data chunk that is too large for its header.
   void walk(std::uint64_t end, bool longForm)
   {
     std::uint64_t position = FIRST_CHUNK;
@@ -179,12 +180,12 @@ private:
     if(!info)
       return;
     TagBlock tags(tags_, TagForm::RiffInfo, block);
-    std::vector<std::string_view> seen;
+    std::set<std::string_view> seen;
     for(const Child &field : childrenOf(*info)) {
       const std::string value = trimmed(fromUtf8OrLatin1(field.data));
-      if(value.empty() || std::find(seen.begin(), seen.end(), field.name) != seen.end())
+      // The first of several fields with the same name counts.
+      if(value.empty() || !seen.insert(field.name).second)
         continue;
-      seen.push_back(field.name);
       const CodedName *code = findCode(INFO_FIELDS, field.name);
       tags.add(code ? KnownName {std::string(code->name), code->preference} : KnownName {}, field.name, value);
     }
