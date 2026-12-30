@@ -259,6 +259,19 @@ TEST(Midi, ATrackTheSourceDoesNotGiveLeavesTheLengthOpen)
   EXPECT_FALSE(file.media->isComplete());
 }
 
+TEST(Midi, ATrackWhoseHeaderTheSourceDoesNotGiveLeavesTheLengthOpen)
+{
+  const Data first = midi::meta(0, 3, "Title") + midi::end(96);
+  const Data second = midi::event(0, {0x90, 60, 100}) + midi::end(960);
+  const Data data = midi::file(1, {first, second}, 96);
+  EXPECT_EQ(TestFile(data, exactReads()).summary(), Summary().title("Title").duration(5000));
+  // The start, the rest of the header of the first track, and its events.
+  const TestFile file(data, exactReads(), 3);
+  EXPECT_EQ(file.source.refused, 1U);
+  EXPECT_EQ(file.summary(), Summary().title("Title"));
+  EXPECT_FALSE(file.media->isComplete());
+}
+
 TEST(Midi, TextThatIsTooLargeIsAbsent)
 {
   tagcomp::Options options;

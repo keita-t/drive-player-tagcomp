@@ -46,8 +46,11 @@ public:
     int others = 0;
     for(int i = 0; i < MAX_CHUNKS; ++i) {
       const auto chunk = in_.read(position, CHUNK_HEADER_SIZE);
-      if(!chunk)
+      if(!chunk) {
+        // The end of the file, unless the source has failed. Then there can be more tracks.
+        isWhole = in_.isComplete();
         break;
+      }
       position += CHUNK_HEADER_SIZE;
       const std::uint64_t size = std::min<std::uint64_t>(ByteView(*chunk).be32(4), in_.size() - position);
       if(ByteView(*chunk).contains("MTrk")) {

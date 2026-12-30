@@ -154,6 +154,8 @@ TEST(Samples, HaveNoWrongValuesWhenTheSourceGivesUp)
       if(!file)
         continue;
       EXPECT_FALSE(file.media->isComplete()) << reads;
+      const auto duration = file.media->duration();
+      EXPECT_TRUE(!duration || duration == whole.media->duration()) << reads;
       for(const tagcomp::Tag &tag : file.media->tags())
         EXPECT_TRUE(values.count(tag.name + '=' + tag.value)) << reads << ": " << tag.name << '=' << tag.value;
     }
