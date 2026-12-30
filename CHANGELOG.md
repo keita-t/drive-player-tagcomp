@@ -2,7 +2,7 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
-## Unreleased
+## 1.1.0
 
 - The command no longer replaces a file it reads when `--cover` names it, does not empty the file for the cover when that cannot be
   read, and notices when a disk is full
@@ -14,7 +14,8 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
   it is how much of the beginning is read
 - The names of all tags of a file take no more than 1 MiB. A small file with one long name for thousands of values could take gigabytes
 - A string of QuickTime's user data that starts with "data" is read
-- The documentation says that `readPicture()` can ask a source for the same bytes again
+- The documentation says that `readPicture()` can ask a source for the same bytes again, and that the length can be wrong when a
+  source gives up
 
 ## 1.0.0
 
