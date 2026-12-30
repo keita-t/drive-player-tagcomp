@@ -1,5 +1,10 @@
 # tagcomp
 
+[![ビルド](https://github.com/keita-t/drive-player-tagcomp/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/keita-t/drive-player-tagcomp/actions/workflows/build.yml?query=branch%3Amain)
+[![coverage](https://codecov.io/github/keita-t/drive-player-tagcomp/graph/badge.svg?branch=main)](https://app.codecov.io/github/keita-t/drive-player-tagcomp)
+[![Release](https://img.shields.io/github/v/release/keita-t/drive-player-tagcomp)](https://github.com/keita-t/drive-player-tagcomp/releases/latest)
+[![ライセンス](https://img.shields.io/github/license/keita-t/drive-player-tagcomp)](LICENSE)
+
 [English](README.md) | 日本語
 
 メディアファイルのタグ、画像、長さを読む C++17 のライブラリです。Matroska や MP4 から RealMedia、MIDI までの container に対応し、標準ライブラリ以外には

@@ -1,5 +1,10 @@
 # tagcomp
 
+[![Build](https://github.com/keita-t/drive-player-tagcomp/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/keita-t/drive-player-tagcomp/actions/workflows/build.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/github/keita-t/drive-player-tagcomp/graph/badge.svg?branch=main)](https://app.codecov.io/github/keita-t/drive-player-tagcomp)
+[![Release](https://img.shields.io/github/v/release/keita-t/drive-player-tagcomp)](https://github.com/keita-t/drive-player-tagcomp/releases/latest)
+[![License](https://img.shields.io/github/license/keita-t/drive-player-tagcomp)](LICENSE)
+
 English | [日本語](README.ja.md)
 
 A C++17 library that reads the tags, the pictures and the length of media files. It covers containers from Matroska and
