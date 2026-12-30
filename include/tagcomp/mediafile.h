@@ -91,7 +91,8 @@ public:
 
   const Tags &tags() const;
 
-  /// How long the file plays, or nothing if it does not say or cannot tell.
+  /// How long the file plays, or nothing if it does not say or cannot tell. It can be wrong if isComplete()
+  /// is false.
   std::optional<std::chrono::milliseconds> duration() const;
 
   /// All pictures of the file, in the order the file has them.
@@ -109,7 +110,11 @@ public:
   std::vector<std::uint8_t> readPicture(const Picture &picture);
 
   /// Whether every read succeeded so far. If not, the source failed or gave up, and something the file
-  /// has may be missing; what is there is right.
+  /// has may be missing. The tags and pictures that are there are right.
+  ///
+  /// The length may not be, because what corrects it can be among the missing: that an MP4 file is
+  /// fragmented, which leaves the length of its first part, or the exact number of samples behind the
+  /// audio of a WAV or CAF file, which leaves an estimate.
   bool isComplete() const;
 
 private:

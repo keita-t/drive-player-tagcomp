@@ -103,6 +103,7 @@ The library is made for slow sources. It skips the media, joins small reads into
 never asks for the same byte twice, and looks for pictures only when you ask for them. Images are not kept: `readPicture()`
 can read the same one again each time you call it. A typical file takes one to five reads. A source can also give up:
 once `read()` has returned false, it is not asked again, `isComplete()` is false, and everything found by then is there.
+Only the length can be wrong in that case.
 
 ## Files that are damaged
 
