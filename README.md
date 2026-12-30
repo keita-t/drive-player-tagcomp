@@ -7,9 +7,9 @@
 
 English | [日本語](README.ja.md)
 
-A C++17 library that reads the tags, the pictures and the length of media files. It covers containers from Matroska and
-MP4 to RealMedia and MIDI, needs nothing but the standard library, and reads files wherever they are: on the disk, in
-memory, or behind any source of bytes you write a class for.
+A C++17 library that reads the tags, the pictures and the length of media files, above all in formats that few libraries
+support. It needs nothing but the standard library, and reads files wherever they are: on the disk, in memory, or behind any
+source of bytes you write a class for.
 
 ```cpp
 #include <iostream>
