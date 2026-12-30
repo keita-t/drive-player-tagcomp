@@ -73,6 +73,13 @@ TEST(Flv, AnObjectIsReadLikeAnArrayAndALiveStreamHasNoLength)
             Summary().title("Live").artist("Station"));
 }
 
+TEST(Flv, WhenAFileWasMadeIsNotTheDateOfTheWork)
+{
+  const TestFile file(flv::file({flv::onMetaData(flv::array({{"creationdate", flv::string("Mon Aug 13 12:37:55 2007")}}))}));
+  EXPECT_EQ(file.text("CREATIONTIME"), "Mon Aug 13 12:37:55 2007");
+  EXPECT_EQ(file.media->tags().year(), std::nullopt);
+}
+
 TEST(Flv, WhatComesBeforeADamagedValueIsKept)
 {
   const Data damaged = byte(8) + be32(2) + be16(5) + "title" + flv::string("Kept") + be16(6) + "artist" + byte(0x42);

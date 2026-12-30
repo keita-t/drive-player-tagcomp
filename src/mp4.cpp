@@ -333,7 +333,10 @@ private:
         continue;
       constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
       const bool isApples = name.compare(0, NAMESPACE.size(), NAMESPACE) == 0;
-      const KnownName known = freeFormName(isApples ? std::string_view(name).substr(NAMESPACE.size()) : std::string_view(name));
+      KnownName known = freeFormName(isApples ? std::string_view(name).substr(NAMESPACE.size()) : std::string_view(name));
+      // Apple's devices say by this when a video was recorded, which is the date of the work and not only of the file.
+      if(isApples && known.name == "CREATIONTIME")
+        known = {"DATE", 3};
       for(const Child &value : childrenOf(*data))
         block.add(known, name, textOf(value));
     }
