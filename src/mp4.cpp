@@ -54,6 +54,41 @@ std::vector<Child> childrenOf(ByteView data)
   return children;
 }
 
+/// The types a \c data box states for its value.
+enum DataType : std::uint32_t {
+  Unspecified = 0,
+  Utf8 = 1,
+  Utf16 = 2,
+  Utf8ForSorting = 4,
+  Utf16ForSorting = 5,
+  Gif = 12,
+  Jpeg = 13,
+  Png = 14,
+  Signed = 21,
+  Unsigned = 22,
+  Bmp = 27,
+  Signed8 = 65,
+  Signed16 = 66,
+  Signed32 = 67,
+  Signed64 = 74,
+  Unsigned8 = 75,
+  Unsigned16 = 76,
+  Unsigned32 = 77,
+  Unsigned64 = 78,
+};
+
+/// The number that \p bytes, which are 1 to 8, hold, in digits.
+std::string numberIn(ByteView bytes, bool isSigned)
+{
+  if(bytes.empty() || bytes.size() > 8)
+    return {};
+  const std::uint64_t value = bytes.be(0, bytes.size());
+  if(!isSigned)
+    return std::to_string(value);
+  const std::size_t unused = 64 - 8 * bytes.size();
+  return std::to_string(static_cast<std::int64_t>(value << unused) >> unused);
+}
+
 struct CodedBox {
   std::uint32_t type;
   std::string_view name;
@@ -368,26 +403,37 @@ private:
       else {
         const CodedBox *text = findBox(TEXTS, item.type);
         for(const Child &value : childrenOf(*data))
-          block.add(text ? KnownName {std::string(text->name), text->preference} : KnownName {}, native, textOf(value));
+          block.add(text ? KnownName {std::string(text->name), text->preference} : KnownName {}, native, textOf(value, item.type));
       }
     }
   }
 
-  /// The value in a \c data box as text: a type, a locale and the value, which can also be a number.
-  static std::string textOf(const Child &box)
+  /// The value in a \c data box as text: a type, a locale and the value, which can also be a number. Some writers do not state the
+  /// type; \p owner is the type of the item, which says in that case what the value is.
+  static std::string textOf(const Child &box, std::uint32_t owner = 0)
   {
     if(box.type != type("data") || box.data.size() <= 8)
       return {};
     const ByteView value = box.data.sub(8);
-    constexpr std::uint32_t UTF8 = 1;
-    constexpr std::uint32_t UTF16 = 2;
-    constexpr std::uint32_t SIGNED = 21;
-    constexpr std::uint32_t UNSIGNED = 22;
     switch(box.data.be32(0) & 0xFFFFFF) {
-    case UTF8: return fromUtf8(value);
-    case UTF16: return fromUtf16WithMark(value);
-    case SIGNED:
-    case UNSIGNED: return value.size() <= 8 ? std::to_string(value.be(0, value.size())) : std::string();
+    case Utf8:
+    case Utf8ForSorting: return fromUtf8OrLatin1(value);
+    case Utf16:
+    case Utf16ForSorting: return fromUtf16WithMark(value);
+    case Signed:
+    case Signed8:
+    case Signed16:
+    case Signed32:
+    case Signed64: return numberIn(value, true);
+    case Unsigned:
+    case Unsigned8:
+    case Unsigned16:
+    case Unsigned32:
+    case Unsigned64: return numberIn(value, false);
+    case Unspecified:
+      if(owner == type("tmpo") || owner == type("cpil"))
+        return numberIn(value, true);
+      return findBox(TEXTS, owner) ? fromUtf8OrLatin1(value) : std::string();
     default: return {};
     }
   }
@@ -403,13 +449,16 @@ private:
     }
   }
 
-  /// The number of a genre in the list of ID3v1, plus one.
+  /// The number of a genre in the list of ID3v1, plus one. Some writers put the name there.
   static void readGenreNumber(TagBlock &block, const std::string &native, ByteView item)
   {
     for(const Child &value : childrenOf(item)) {
+      const KnownName genre {"GENRE", 1};
       const ByteView number = value.data.sub(8);
-      if(value.type == type("data") && !number.empty() && number.size() <= 8 && number.be(0, number.size()) > 0)
-        block.add(KnownName {"GENRE", 1}, native, id3v1Genre(static_cast<std::size_t>(number.be(0, number.size()) - 1)));
+      if((value.data.be32(0) & 0xFFFFFF) == Utf8)
+        block.add(genre, native, textOf(value));
+      else if(value.type == type("data") && !number.empty() && number.size() <= 8 && number.be(0, number.size()) > 0)
+        block.add(genre, native, id3v1Genre(static_cast<std::size_t>(number.be(0, number.size()) - 1)));
     }
   }
 
@@ -446,10 +495,10 @@ private:
       Picture picture;
       picture.type = PictureType::FrontCover;
       switch(ByteView(*header).be32(0) & 0xFFFFFF) {
-      case 12: picture.mimeType = "image/gif"; break;
-      case 13: picture.mimeType = "image/jpeg"; break;
-      case 14: picture.mimeType = "image/png"; break;
-      case 27: picture.mimeType = "image/bmp"; break;
+      case Gif: picture.mimeType = "image/gif"; break;
+      case Jpeg: picture.mimeType = "image/jpeg"; break;
+      case Png: picture.mimeType = "image/png"; break;
+      case Bmp: picture.mimeType = "image/bmp"; break;
       default: break;
       }
       pictures_.push_back(PictureAccess::at(std::move(picture), box.dataStart + 8, box.dataSize() - 8));
@@ -465,7 +514,7 @@ private:
     TagBlock block(tags_, TagForm::QuickTimeUserData, UserDataBlock);
     if(data.be32(4) == type("data")) {
       for(const Child &value : childrenOf(data))
-        block.add(known, nativeName(boxType), textOf(value));
+        block.add(known, nativeName(boxType), textOf(value, boxType));
       return;
     }
     if(!data.has(0, 4))

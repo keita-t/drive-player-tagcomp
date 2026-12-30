@@ -58,6 +58,28 @@ TEST(Mp4, ItemsCanHaveSeveralValuesAndNamesOfTheirOwn)
   EXPECT_TRUE(std::any_of(all.begin(), all.end(), [](const auto &tag) { return tag.nativeName == "abcd" && tag.name.empty() && tag.value == "What is this"; }));
 }
 
+TEST(Mp4, ItemsAreReadWhateverTypeOfTextTheyState)
+{
+  // None, UTF-8 and UTF-16 for sorting. Some writers have put Latin-1 there.
+  const TestFile file(::file(itunes(box("\251nam", data(0, "Title")) + box("\251ART", data(4, "Artist")) + box("\251alb", data(5, utf16be("Album"))) + box("aART", data(1, "Caf\xE9")) +
+                                    box("\251day", data(2, "\xFE\xFF" + utf16be("2011"))))));
+  EXPECT_EQ(file.summary(), minute().title("Title").artist("Artist").album("Album").albumArtist("Caf\u00E9").year(2011));
+}
+
+TEST(Mp4, ItemsCanBeNumbers)
+{
+  const TestFile file(::file(itunes(box("tmpo", data(0, be16(120))) + box("cpil", data(0, byte(1))) + box("rtng", data(21, byte(0xFF))) + box("sfID", data(22, be32(0xFFFFFFFF))) +
+                                    box("plID", data(74, be64(5))) + box("long", data(21, zeros(9))) + box("bina", data(0, "abc")))));
+  EXPECT_EQ(file.text("BPM"), "120");
+  EXPECT_EQ(file.text("COMPILATION"), "1");
+  std::vector<std::string> others;
+  for(const tagcomp::Tag &tag : file.media->tags()) {
+    if(tag.name.empty())
+      others.push_back(tag.nativeName + '=' + tag.value);
+  }
+  EXPECT_EQ(others, (std::vector<std::string> {"rtng=-1", "sfID=4294967295", "plID=5"}));
+}
+
 TEST(Mp4, AnItemListCanBeLong)
 {
   Data items;
@@ -71,6 +93,7 @@ TEST(Mp4, AGenreCanBeANumber)
   EXPECT_EQ(TestFile(file(itunes(box("gnre", data(0, be16(18)))))).text("GENRE"), "Rock");
   EXPECT_EQ(TestFile(file(itunes(box("gnre", data(0, be16(0)))))).text("GENRE"), "");
   EXPECT_EQ(TestFile(file(itunes(box("gnre", data(0, be16(18))) + item("\251gen", "Words")))).text("GENRE"), "Words");
+  EXPECT_EQ(TestFile(file(itunes(box("gnre", data(1, "Words"))))).text("GENRE"), "Words");
 }
 
 TEST(Mp4, QuickTimeMetadataIsNamedByKeys)
