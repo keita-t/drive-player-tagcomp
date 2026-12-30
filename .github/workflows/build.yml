@@ -63,9 +63,6 @@ jobs:
               "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x-static;-L;/usr/s390x-linux-gnu"
           - name: Linux, ARM
             os: ubuntu-24.04-arm
-          # GitHub has so few runners with Apple silicon that it gives up on jobs for them after a quarter of an hour.
-          - name: macOS
-            os: macos-15-intel
           - name: Windows, static library
             os: windows-latest
           - name: Windows, 32 bits, shared library
@@ -90,6 +87,64 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --build-config $CONFIGURATION --verbose --timeout 600
+
+  macos:
+    name: macOS, ${{ matrix.name }}
+    # The run of a pull request from another repository may not start a workflow.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            runner: macos-latest
+          - name: Intel
+            runner: macos-15-intel
+    steps:
+      - name: Test on a Mac, unless GitHub has none to spare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.head_ref || github.ref_name }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.runner }}
+          MAC: ${{ matrix.runner }}
+        run: |
+          gh workflow run macos.yml --ref "$REF" -f runner="$MAC" -f commit="$COMMIT" -f request="$REQUEST"
+          run=
+          for _ in $(seq 20); do
+              run="$(gh run list --workflow macos.yml --limit 30 --json databaseId,displayTitle \
+                  --jq ".[] | select(.displayTitle == \"macOS for $REQUEST\") | .databaseId" || true)"
+              [ -z "$run" ] || break
+              sleep 3
+          done
+          [ -n "$run" ] || { echo "The run for macOS is not to be found." >&2; exit 1; }
+          echo "https://github.com/$GH_REPO/actions/runs/$run"
+
+          ask() { gh run view "$run" --json status,conclusion,jobs --jq "$1" || true; }
+          for _ in $(seq 30); do
+              state="$(ask '.jobs[0].status')"
+              [ "$state" != in_progress ] && [ "$state" != completed ] || break
+              sleep 10
+          done
+          if [ "$state" != in_progress ] && [ "$state" != completed ]; then
+              gh run cancel "$run"
+              until [ "$(ask .status)" = completed ]; do sleep 3; done
+              # The commit would be shown as failed as long as there is a run that was cancelled.
+              gh run delete "$run"
+              echo "::notice title=Not tested on $MAC::GitHub had no such Mac to spare within five minutes."
+              exit 0
+          fi
+
+          until [ "$(ask .status)" = completed ]; do sleep 5; done
+          if [ "$(ask .conclusion)" != success ]; then
+              gh run view "$run" --log-failed
+              exit 1
+          fi
 
   install:
     name: Use from another project
@@ -207,7 +262,7 @@ jobs:
   release:
     name: Release
     if: github.ref_type == 'tag'
-    needs: [test, install, android, command, fuzz]
+    needs: [test, macos, install, android, command, fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

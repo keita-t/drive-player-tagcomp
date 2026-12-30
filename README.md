@@ -144,8 +144,8 @@ cmake --install build --prefix /usr/local
 | `TAGCOMP_INSTALL` | on its own | Generate the install rules |
 
 "On its own" means that the option is on unless the library is a part of another build. The tests run on Linux with GCC 9
-and later and with Clang, on macOS and on Windows with Visual Studio, on processors with 32 and 64 bits and of either byte
-order. The library is also built for all ABIs of Android.
+and later and with Clang, on Windows with Visual Studio and, as long as GitHub has a Mac to spare, on macOS. That includes
+processors with 32 and 64 bits and of either byte order. The library is also built for all ABIs of Android.
 
 The command prints what the library finds, and which parts of the file that took:
 

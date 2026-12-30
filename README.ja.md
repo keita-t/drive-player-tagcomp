@@ -143,8 +143,9 @@ cmake --install build --prefix /usr/local
 | `TAGCOMP_BUILD_FUZZER` | `OFF` | fuzzer をビルドする。[`fuzz/CMakeLists.txt`](fuzz/CMakeLists.txt) を参照 |
 | `TAGCOMP_INSTALL` | 単独なら `ON` | install の規則を作る |
 
-「単独なら `ON`」は、ほかのビルドの一部になっている場合を除いて有効という意味です。テストは、Linux（GCC 9 以降と Clang）、macOS、Windows（Visual Studio）で
-実行します。32 bit と 64 bit、両方の byte order の processor を含みます。Android は、すべての ABI でビルドできることを確認します。
+「単独なら `ON`」は、ほかのビルドの一部になっている場合を除いて有効という意味です。テストは、Linux（GCC 9 以降と Clang）と Windows（Visual Studio）で
+実行します。macOS でも、GitHub の runner に空きがあれば実行します。32 bit と 64 bit、両方の byte order の processor を含みます。Android は、すべての ABI で
+ビルドできることを確認します。
 
 コマンドは、ライブラリが見つけた内容と、そのために読んだ範囲を表示します。
 

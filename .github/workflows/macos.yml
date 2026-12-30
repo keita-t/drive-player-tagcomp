@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: LGPL-2.1-only
+name: macOS
+run-name: macOS for ${{ inputs.request }}
+
+# Builds and tests the library on a Mac. The workflow "Build" starts this and gives up on it if GitHub has no Mac to spare: a job can wait for
+# a quarter of an hour and then be cancelled, and there is no way to limit that in a workflow itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: The kind of Mac
+        type: choice
+        options: [macos-latest, macos-15-intel]
+      commit:
+        description: What to test; the branch above if this is empty
+      request:
+        description: A name for this run
+        default: somebody
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          sw_vers
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTAGCOMP_WARNINGS_AS_ERRORS=ON
+          cmake --build build --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build --verbose --timeout 600
