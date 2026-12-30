@@ -108,6 +108,7 @@ auto file = tagcomp::MediaFile::open(source);
 
 - ファイルの一部を説明するタグ（Matroska の track や chapter のタグなど）
 - sample rate など、音声と映像の属性
+- ID3v2 タグの、圧縮または暗号化された frame
 - ファイルに記録のない code page の文字列。文字コードを定めていない形式では、UTF-8 として正しければ UTF-8、そうでなければ Latin-1 として読みます
 - FLAC や MP3 など、上の container に入っていないファイル。これらは [TagLib](https://taglib.org) が読みます。タグの名前は TagLib の property 名に
   合わせてあるので、並べて使えます。tagcomp は TagLib の一部ではなく、TagLib のコードも含みません

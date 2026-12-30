@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
+
+// Files can be larger than 2 GiB on systems with 32 bits as well. This has to be said before the first header. Android has functions
+// of their own for them instead.
+#if !defined(_WIN32) && !defined(__ANDROID__) && !defined(_FILE_OFFSET_BITS)
+#  define _FILE_OFFSET_BITS 64
+#endif
+
 #include <tagcomp/source.h>
 
 #include <algorithm>
@@ -80,7 +87,8 @@ std::intptr_t openForReading(const std::filesystem::path &path, std::uint64_t &s
   using Status = struct stat;
   const auto status = [](int descriptor, Status *result) { return fstat(descriptor, result); };
 #  endif
-  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  // Without O_NONBLOCK, opening a pipe would wait for somebody to write to it.
+  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
   if(descriptor < 0)
     return CLOSED;
   Status result;

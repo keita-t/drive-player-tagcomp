@@ -149,6 +149,13 @@ TEST(Mp4, TheFormsOfTagsHaveAnOrder)
   EXPECT_EQ(file.summary(), minute().title("Of the item list").artist("Artist of the user data").album("Album of 3GPP").genre("Genre of the keys"));
 }
 
+TEST(Mp4, ASecondUserDataBoxIsReadAsWell)
+{
+  TestFile file(ftyp() + moov(mvhd(lasting(1000, 5000)) + udta(itunes({})) + udta(itunes(item("\251nam", "Title") + cover(JPEG)) + assetText("perf", "Artist"))));
+  EXPECT_EQ(file.summary(), Summary().title("Title").artist("Artist").duration(5000));
+  EXPECT_EQ(file.cover(), JPEG);
+}
+
 TEST(Mp4, AnItemCanBeWhereAUserDataStringBelongs)
 {
   EXPECT_EQ(TestFile(file(item("\251nam", "Boxed title"))).summary(), minute().title("Boxed title"));

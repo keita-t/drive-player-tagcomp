@@ -12,6 +12,8 @@ if(NOT GTest_FOUND)
   FetchContent_Declare(googletest
     URL https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
     URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5)
+  # It is a part of the test program, whatever kind of library tagcomp is.
+  set(BUILD_SHARED_LIBS OFF)
   FetchContent_MakeAvailable(googletest)
 endif()
 
@@ -38,11 +40,10 @@ add_executable(tagcomp-tests
   test_riff.cpp)
 set_target_properties(tagcomp-tests PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(tagcomp-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(tagcomp-tests PRIVATE TAGCOMP_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_compile_definitions(tagcomp-tests PRIVATE
+  TAGCOMP_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+  $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 target_link_libraries(tagcomp-tests PRIVATE tagcomp::tagcomp GTest::gtest_main)
 tagcomp_enable_warnings(tagcomp-tests)
-if(WIN32 AND BUILD_SHARED_LIBS)
-  add_custom_command(TARGET tagcomp-tests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:tagcomp> $<TARGET_FILE_DIR:tagcomp-tests>)
-endif()
+tagcomp_copy_library(tagcomp-tests)
 add_test(NAME tagcomp-tests COMMAND tagcomp-tests)

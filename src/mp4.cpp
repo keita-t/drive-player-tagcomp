@@ -183,10 +183,15 @@ public:
     if(!movie)
       return false;
     const auto children = boxesIn(movie->dataStart, movie->end);
-    if(const Box *userData = find(children, type("udta")))
-      readUserData(*userData);
-    if(const Box *metadata = find(children, type("meta")))
-      readMetadata(*metadata);
+    // There should be one of each, but some tools add a second one instead of changing the one that is there.
+    for(const Box &child : children) {
+      if(child.type == type("udta"))
+        readUserData(child);
+    }
+    for(const Box &child : children) {
+      if(child.type == type("meta"))
+        readMetadata(child);
+    }
     readMovieHeader(find(children, type("mvhd")));
     if(!duration())
       readFragmentedLength(find(children, type("mvex")), movie->end);

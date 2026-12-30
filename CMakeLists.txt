@@ -94,6 +94,14 @@ function(tagcomp_enable_warnings target)
 endfunction()
 tagcomp_enable_warnings(tagcomp)
 
+# Windows looks for the libraries of a program next to it.
+function(tagcomp_copy_library target)
+  if(WIN32 AND tagcomp_type STREQUAL "SHARED_LIBRARY")
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:tagcomp> $<TARGET_FILE_DIR:${target}>)
+  endif()
+endfunction()
+
 if(TAGCOMP_BUILD_TOOLS)
   add_subdirectory(tools)
 endif()

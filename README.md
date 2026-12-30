@@ -107,6 +107,7 @@ fuzzer with the sanitizers of Clang; the tests check the same promises with cut 
 
 - Tags that describe a part of a file, such as a track or a chapter of a Matroska file
 - Properties of the audio and video, such as the sample rate
+- Compressed and encrypted frames of an ID3v2 tag
 - Text in a code page the file does not name. Where a format leaves the encoding open, text is UTF-8 or else Latin-1
 - FLAC, MP3 and other files that are not in one of the containers above. [TagLib](https://taglib.org) reads those, and
   its property names are the ones used here, so that the two can be used side by side. tagcomp is not a part of TagLib and
