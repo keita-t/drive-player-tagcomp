@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -182,15 +183,36 @@ void printText(const std::string &path, tagcomp::MediaFile *media, const Argumen
   }
 }
 
-bool writeCover(tagcomp::MediaFile &media, const std::string &path)
+/// Writes the cover of \p media, which was read from \p path, to \p target. Says why if it cannot.
+bool writeCover(tagcomp::MediaFile *media, const std::string &path, const std::string &target)
 {
-  const tagcomp::Picture *cover = media.cover();
-  if(!cover)
+  const tagcomp::Picture *cover = media ? media->cover() : nullptr;
+  if(!cover) {
+    std::cerr << "tagcomp: no cover to write in " << path << '\n';
     return false;
-  const std::vector<std::uint8_t> image = media.readPicture(*cover);
-  std::ofstream out(pathOf(path), std::ios::binary);
+  }
+  const std::vector<std::uint8_t> image = media->readPicture(*cover);
+  if(image.empty()) {
+    std::cerr << "tagcomp: cannot read the cover of " << path << '\n';
+    return false;
+  }
+  // Opening the target empties it, so that comes after everything that can fail before.
+  std::ofstream out(pathOf(target), std::ios::binary);
   out.write(reinterpret_cast<const char *>(image.data()), static_cast<std::streamsize>(image.size()));
-  return !image.empty() && out.good();
+  // A full disk can show only when the buffer is written.
+  out.close();
+  if(!out) {
+    std::cerr << "tagcomp: cannot write " << target << '\n';
+    return false;
+  }
+  return true;
+}
+
+/// Whether both paths lead to the same file, which can have several names. A file that is not there is not the same as another.
+bool isSameFile(const std::string &a, const std::string &b)
+{
+  std::error_code error;
+  return std::filesystem::equivalent(pathOf(a), pathOf(b), error);
 }
 
 int run(const std::vector<std::string> &words)
@@ -225,6 +247,12 @@ int run(const std::vector<std::string> &words)
     std::cerr << USAGE;
     return EXIT_FAILURE;
   }
+  for(const std::string &path : arguments.files) {
+    if(!arguments.cover.empty() && isSameFile(path, arguments.cover)) {
+      std::cerr << "tagcomp: the cover would replace " << path << '\n';
+      return EXIT_FAILURE;
+    }
+  }
 
   bool succeeded = true;
   for(const std::string &path : arguments.files) {
@@ -241,10 +269,8 @@ int run(const std::vector<std::string> &words)
       printText(path, media ? &*media : nullptr, arguments, source);
     if(!media)
       succeeded = false;
-    if(!arguments.cover.empty() && &path == &arguments.files.back() && (!media || !writeCover(*media, arguments.cover))) {
-      std::cerr << "tagcomp: no cover to write in " << path << '\n';
+    if(!arguments.cover.empty() && &path == &arguments.files.back() && !writeCover(media ? &*media : nullptr, path, arguments.cover))
       succeeded = false;
-    }
   }
   return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
 }

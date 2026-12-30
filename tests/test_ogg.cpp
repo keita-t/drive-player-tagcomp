@@ -22,6 +22,20 @@ Data begin(std::uint32_t serial, const Data &header)
   return page(serial, 0, 0, {header}, options);
 }
 
+/// The packet \p packet on pages of a stream that has begun, with \p size bytes on each, a multiple of 255.
+Data onPages(std::uint32_t serial, const Data &packet, std::size_t size)
+{
+  Data out;
+  std::uint32_t sequence = 1;
+  for(std::size_t position = 0; position <= packet.size(); position += size) {
+    PageOptions options;
+    options.continued = position > 0;
+    options.unfinished = packet.size() - position >= size;
+    out += page(serial, sequence++, 0, {packet.substr(position, size)}, options);
+  }
+  return out;
+}
+
 Theora framesPerSecond(std::uint32_t numerator, std::uint32_t denominator = 1)
 {
   Theora theora;
@@ -110,15 +124,65 @@ TEST(Ogg, ACommentCanGoOnOnTheNextPage)
   EXPECT_EQ(file.text("DESCRIPTION").size(), 700U);
 }
 
-TEST(Ogg, ACommentThatIsTooLargeIsReadAsFarAsItMayBe)
+TEST(Ogg, ACommentCanGoOnOnAnyNumberOfPages)
+{
+  // Some writers put 4 KiB into a page and others as much as there can be.
+  const Data image = media(500000);
+  const Data packet = opusComment({{"TITLE", "Title"}, {"METADATA_BLOCK_PICTURE", picture(3, "image/jpeg", "", image)}, {"ARTIST", "Artist"}});
+  for(const std::size_t pageSize : {16 * 255, 255 * 255}) {
+    TestFile file(begin(AUDIO, opusHeader(0)) + onPages(AUDIO, packet, pageSize) + page(AUDIO, 1000, 48000, {MEDIA}));
+    EXPECT_EQ(file.summary(), Summary().title("Title").artist("Artist").duration(1000)) << pageSize;
+    EXPECT_EQ(file.cover(), image) << pageSize;
+  }
+}
+
+TEST(Ogg, WhatIsNotAtTheBeginningIsLeftOut)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
-  const TestFile file(begin(VIDEO, theoraHeader(framesPerSecond(25))) +
-                      page(VIDEO, 1, 0, {theoraComment({{"TITLE", "Clip"}, {"DESCRIPTION", std::string(200, 'x')}, {"ARTIST", "Camera"}})}) +
-                      page(VIDEO, 2, theoraGranule(25, 0), {MEDIA}), options);
-  EXPECT_EQ(file.summary(), Summary().title("Clip").duration(1000));
-  EXPECT_EQ(file.media->tags().size(), 1U);
+  options.maxTextSize = 200000;
+  constexpr std::uint64_t REST = 65536 + 96 * 1024;  // Of the last read, and the end of the file, which has its length.
+
+  // The fields before a large one are there, and the ones behind it are not.
+  const Data packet = theoraComment({{"TITLE", "Clip"}, {"METADATA_BLOCK_PICTURE", picture(3, "image/jpeg", "", media(3500000))}, {"ARTIST", "Camera"}});
+  const TestFile large(begin(VIDEO, theoraHeader(framesPerSecond(25))) + onPages(VIDEO, packet, 255 * 255) + page(VIDEO, 1000, theoraGranule(25, 0), {MEDIA}), options);
+  EXPECT_EQ(large.summary(), Summary().title("Clip").duration(1000));
+  EXPECT_EQ(large.media->tags().size(), 1U);
+  EXPECT_LE(large.source.bytesRead(), options.maxTextSize + REST);
+
+  // The comments of all streams have to be there.
+  Data pages;
+  for(std::uint32_t i = 0; i < 32; ++i)
+    pages += begin(i, vorbisHeader());
+  for(std::uint32_t i = 0; i < 32; ++i)
+    pages += page(i, 1, 0, {vorbisComment({{"TITLE", std::string(31900, 'x')}})});
+  EXPECT_EQ(TestFile(pages).media->tags().size(), 32U);
+  const TestFile many(pages, options);
+  EXPECT_EQ(many.media->tags().size(), 6U);
+  EXPECT_LE(many.source.bytesRead(), options.maxTextSize + REST);
+}
+
+TEST(Ogg, AFileIsReadHoweverLittleTextItMayHave)
+{
+  // Theora needs more bytes than Vorbis to be known. Either can come first, and either can be the longer one.
+  const Data video = begin(VIDEO, theoraHeader(framesPerSecond(25)));
+  const Data audio = begin(AUDIO, vorbisHeader());
+  const Data comments = page(VIDEO, 1, 0, {theoraComment({{"TITLE", "Clip"}})}) + page(AUDIO, 1, 0, {vorbisComment({{"ALBUM", "Holiday"}})});
+  const Data videoIsLonger = page(AUDIO, 2, 44100, {MEDIA}) + page(VIDEO, 2, theoraGranule(50, 0), {MEDIA});
+  const Data audioIsLonger = page(VIDEO, 2, theoraGranule(25, 0), {MEDIA}) + page(AUDIO, 2, 44100 * 2, {MEDIA});
+  for(const Data &data : {video + audio + comments + videoIsLonger, video + audio + comments + audioIsLonger, audio + video + comments + videoIsLonger,
+                          audio + video + comments + audioIsLonger}) {
+    EXPECT_EQ(TestFile(data).summary(), Summary().title("Clip").album("Holiday").duration(2000));
+    for(std::size_t size = 0; size < 400; ++size) {
+      tagcomp::Options options;
+      options.maxTextSize = size;
+      const TestFile file(data, options);
+      ASSERT_TRUE(file) << size;
+      const auto duration = file.media->duration();
+      ASSERT_TRUE(!duration || duration->count() == 2000) << size << ": the length of one stream is not that of the file";
+      EXPECT_TRUE(file.text("TITLE").empty() || file.text("TITLE") == "Clip") << size;
+      EXPECT_TRUE(file.text("ALBUM").empty() || file.text("ALBUM") == "Holiday") << size;
+    }
+  }
 }
 
 TEST(Ogg, APageWithAWrongChecksumDoesNotTimeTheFile)
@@ -186,5 +250,5 @@ TEST(Ogg, AStreamThatNeverHasACommentEndsTheWalk)
     pages += page(VIDEO, i, -1, {});
   const TestFile file(pages, exactReads());
   EXPECT_EQ(file.summary(), Summary());
-  EXPECT_LT(file.source.reads.size(), 250U);
+  EXPECT_LT(file.source.reads.size(), 1100U);
 }

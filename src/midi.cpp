@@ -46,8 +46,11 @@ public:
     int others = 0;
     for(int i = 0; i < MAX_CHUNKS; ++i) {
       const auto chunk = in_.read(position, CHUNK_HEADER_SIZE);
-      if(!chunk)
+      if(!chunk) {
+        // The end of the file, unless the source has failed. Then there can be more tracks.
+        isWhole = in_.isComplete();
         break;
+      }
       position += CHUNK_HEADER_SIZE;
       const std::uint64_t size = std::min<std::uint64_t>(ByteView(*chunk).be32(4), in_.size() - position);
       if(ByteView(*chunk).contains("MTrk")) {
@@ -114,7 +117,7 @@ private:
           break;
         if(type == Tempo && data.size() == 3)
           tempos_.emplace_back(time, static_cast<std::uint32_t>(data.be(0, 3)));
-        else if(isFirst)
+        else if(isFirst && (type == TrackName || type == Copyright || type == Text) && in_.takeText(data.size()))
           readText(block, type, data);
       }
       else if(status == 0xF0 || status == 0xF7) {
@@ -142,7 +145,7 @@ private:
       block.add("TITLE", "Sequence/Track Name", fromUtf8OrLatin1(data));
     else if(type == Copyright)
       block.add("COPYRIGHT", "Copyright Notice", fromUtf8OrLatin1(data));
-    else if(type == Text)
+    else
       block.add("COMMENT", "Text Event", fromUtf8OrLatin1(data));
   }
 

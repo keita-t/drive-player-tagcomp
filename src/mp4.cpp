@@ -192,6 +192,9 @@ std::string userText(ByteView bytes, std::uint16_t language)
 /// A file is a list of boxes, one of which holds the media and is skipped, and one, the movie box, everything that is read
 /// here. The boxes of the tracks, most of the movie box of a long video, are skipped as well.
 ///
+/// A movie can go on in fragments behind its box. Such a file is given no length. What it states can be that of all, but also that of
+/// its first part, of one track or of one segment, and only the fragments, which can be thousands, would tell which.
+///
 /// Writers keep tags in five forms, which are read in this order of precedence:
 ///   1. an iTunes item list, by taggers and iTunes: a \c meta box with an \c ilst box in the user data
 ///   2. QuickTime metadata, by Apple's devices: the same, with a \c keys box that names the items
@@ -227,9 +230,9 @@ public:
       if(child.type == type("meta"))
         readMetadata(child);
     }
-    readMovieHeader(find(children, type("mvhd")));
-    if(!duration())
-      readFragmentedLength(find(children, type("mvex")), movie->end);
+    // Only a movie with an mvex box can go on in fragments. One with more boxes than are looked at can have it behind them.
+    const bool isWhole = !find(children, type("mvex")) && children.size() < MAX_BOXES;
+    readMovieHeader(find(children, type("mvhd")), isWhole);
     return true;
   }
 
@@ -360,25 +363,34 @@ private:
     return names;
   }
 
+  /// What a name in a \c keys box means.
+  static KnownName meaningOf(std::string_view name)
+  {
+    constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
+    const bool isApples = name.substr(0, NAMESPACE.size()) == NAMESPACE;
+    KnownName known = freeFormName(isApples ? name.substr(NAMESPACE.size()) : name);
+    // Apple's devices say by this when a video was recorded, which is the date of the work and not only of the file.
+    if(isApples && known.name == "CREATIONTIME")
+      known = {"DATE", 3};
+    return known;
+  }
+
   void readNamedItems(const Box &items, const std::vector<std::string> &names)
   {
+    // Any number of items can have the same name.
+    std::vector<KnownName> meanings;
+    for(const std::string &name : names)
+      meanings.push_back(meaningOf(name));
     TagBlock block(tags_, TagForm::QuickTimeMetadata, QuickTimeMetadataBlock);
     for(const Box &item : boxesIn(items.dataStart, items.end, MAX_ITEMS)) {
       // The type of an item is the number of its name, counted from one.
       if(item.type < 1 || item.type > names.size())
         continue;
-      const std::string &name = names[item.type - 1];
       const auto data = dataOf(item);
       if(!data)
         continue;
-      constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
-      const bool isApples = name.compare(0, NAMESPACE.size(), NAMESPACE) == 0;
-      KnownName known = freeFormName(isApples ? std::string_view(name).substr(NAMESPACE.size()) : std::string_view(name));
-      // Apple's devices say by this when a video was recorded, which is the date of the work and not only of the file.
-      if(isApples && known.name == "CREATIONTIME")
-        known = {"DATE", 3};
       for(const Child &value : childrenOf(*data))
-        block.add(known, name, textOf(value));
+        block.add(meanings[item.type - 1], names[item.type - 1], textOf(value));
     }
   }
 
@@ -467,18 +479,25 @@ private:
   {
     std::string domain;
     std::string name;
+    std::string fullName;
+    KnownName known;
     for(const Child &part : childrenOf(item)) {
       // Both have a version and flags before the text.
       if(part.type == type("mean")) {
         domain = fromUtf8(part.data.sub(4));
+        fullName.clear();
       }
       else if(part.type == type("name")) {
         name = fromUtf8(part.data.sub(4));
+        fullName.clear();
       }
       else {
-        KnownName known = freeFormName(name);
-        known.preference += 10;
-        block.add(known, native + ':' + domain + ':' + name, textOf(part));
+        if(fullName.empty()) {
+          fullName = native + ':' + domain + ':' + name;
+          known = freeFormName(name);
+          known.preference += 10;
+        }
+        block.add(known, fullName, textOf(part));
       }
     }
   }
@@ -512,7 +531,10 @@ private:
     const CodedBox *text = findBox(TEXTS, boxType);
     const KnownName known = text ? KnownName {std::string(text->name), text->preference} : KnownName {};
     TagBlock block(tags_, TagForm::QuickTimeUserData, UserDataBlock);
-    if(data.be32(4) == type("data")) {
+    // Text can start with these letters as well. It is as long as they are at least, and a box with that for the start of its size would
+    // be far larger than the one it is in.
+    const bool isText = data.be16(0) >= 4 && data.be32(0) > data.size();
+    if(data.be32(4) == type("data") && !isText) {
       for(const Child &value : childrenOf(data))
         block.add(known, nativeName(boxType), textOf(value, boxType));
       return;
@@ -553,8 +575,8 @@ private:
     }
   }
 
-  /// When the movie was made, its time scale and its length; version 1 has more room for the times.
-  void readMovieHeader(const Box *box)
+  /// When the movie was made and, if it \p isWhole, how long it plays; version 1 has more room for the times.
+  void readMovieHeader(const Box *box, bool isWhole)
   {
     const auto bytes = box ? dataOf(*box) : std::nullopt;
     if(!bytes)
@@ -562,11 +584,11 @@ private:
     const ByteView data(*bytes);
     const bool isLong = data[0] == 1;
     const std::uint64_t created = isLong ? data.be64(4) : data.be32(4);
-    timeScale_ = isLong ? data.be32(20) : data.be32(12);
+    const std::uint32_t timeScale = isLong ? data.be32(20) : data.be32(12);
     const std::uint64_t length = isLong ? data.be64(24) : data.be32(16);
     // Every bit set stands for a length that is not known.
-    if(timeScale_ > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX))
-      setDuration(static_cast<double>(length) * 1000.0 / timeScale_);
+    if(isWhole && timeScale > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX))
+      setDuration(static_cast<double>(length) * 1000.0 / timeScale);
     // Seconds since 1904, or zero if the writer did not say.
     constexpr std::int64_t SECONDS_FROM_1904_TO_1970 = 2082844800;
     if(created > 0 && created <= std::uint64_t {INT64_MAX}) {
@@ -575,42 +597,6 @@ private:
     }
   }
 
-  /// The length of a file whose movie header was written before its media: the one stated for all fragments, or the sum of a
-  /// segment index, which is between the movie box, that ends at \p position, and the first fragment.
-  void readFragmentedLength(const Box *extends, std::uint64_t position)
-  {
-    if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
-      for(const Child &child : childrenOf(*data)) {
-        if(child.type == type("mehd"))
-          setDuration(static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_);
-      }
-    }
-    std::optional<Box> index;
-    for(std::size_t i = 0; i < MAX_BOXES && !duration() && !index; ++i) {
-      const auto box = boxAt(position, in_.size());
-      if(!box || box->type == type("moof") || box->type == type("mdat"))
-        return;
-      if(box->type == type("sidx"))
-        index = box;
-      position = box->end;
-    }
-    const auto bytes = index ? dataOf(*index) : std::nullopt;
-    if(!bytes)
-      return;
-    // A version and flags, the ID of the reference, the time scale, the earliest time and the first offset, a reserved number,
-    // the number of references and for each its size, its length and three more bit fields.
-    const ByteView data(*bytes);
-    const std::uint32_t scale = data.be32(8);
-    const std::size_t references = data[0] == 0 ? 20 : 28;
-    const std::size_t count = data.be16(references + 2);
-    std::uint64_t length = 0;
-    for(std::size_t i = 0; i < count; ++i)
-      length += data.be32(references + 4 + 12 * i + 4);
-    if(scale > 0)
-      setDuration(static_cast<double>(length) * 1000.0 / scale);
-  }
-
-  std::uint32_t timeScale_ = 0;
   // The covr items of the item list, whose images have not been looked up yet.
   std::vector<Box> covers_;
 };

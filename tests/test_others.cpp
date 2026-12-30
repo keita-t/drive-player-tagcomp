@@ -258,3 +258,28 @@ TEST(Midi, ATrackTheSourceDoesNotGiveLeavesTheLengthOpen)
   EXPECT_EQ(file.summary(), Summary().title("Title"));
   EXPECT_FALSE(file.media->isComplete());
 }
+
+TEST(Midi, ATrackWhoseHeaderTheSourceDoesNotGiveLeavesTheLengthOpen)
+{
+  const Data first = midi::meta(0, 3, "Title") + midi::end(96);
+  const Data second = midi::event(0, {0x90, 60, 100}) + midi::end(960);
+  const Data data = midi::file(1, {first, second}, 96);
+  EXPECT_EQ(TestFile(data, exactReads()).summary(), Summary().title("Title").duration(5000));
+  // The start, the rest of the header of the first track, and its events.
+  const TestFile file(data, exactReads(), 3);
+  EXPECT_EQ(file.source.refused, 1U);
+  EXPECT_EQ(file.summary(), Summary().title("Title"));
+  EXPECT_FALSE(file.media->isComplete());
+}
+
+TEST(Midi, TextThatIsTooLargeIsAbsent)
+{
+  tagcomp::Options options;
+  options.maxTextSize = 128;
+  const auto file = [](const Data &events) { return midi::file(0, {events + midi::end(96)}, 96); };
+  EXPECT_EQ(TestFile(file(midi::meta(0, 3, std::string(200, 'x')) + midi::meta(0, 3, "Title")), options).summary(), Summary().title("Title").duration(500));
+  Data many;
+  for(int i = 0; i < 100; ++i)
+    many += midi::meta(0, 1, std::string(100, 'x'));
+  EXPECT_EQ(TestFile(file(many), options).media->tags().size(), 20U) << "16 times as much in all";
+}

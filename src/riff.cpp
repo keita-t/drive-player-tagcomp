@@ -221,11 +221,15 @@ private:
     const std::uint32_t byteRate = format.le32(8);
     if(tag != PCM && tag != IEEE_FLOAT && sampleRate > 0) {
       // The byte rate of a compressed format is an average. The number of samples is exact, if it is there.
-      const auto fact = dataOf(find("fact"));
+      const Chunk *chunk = find("fact");
+      const auto fact = dataOf(chunk);
       if(const std::uint32_t samples = fact ? ByteView(*fact).le32(0) : 0; samples > 0) {
         setDuration(samples * 1000.0 / sampleRate);
         return;
       }
+      // It is there, but the source did not give it.
+      if(chunk && !fact && !in_.isComplete())
+        return;
     }
     if(const Chunk *data = find("data"); data && byteRate > 0) {
       // A file that was cut short, or whose size was never filled in, plays what it has.

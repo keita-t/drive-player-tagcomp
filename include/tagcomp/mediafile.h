@@ -50,6 +50,9 @@ struct Options {
   /// A structure that holds text and is larger than this is left out, and so is every further one once
   /// a file has given 16 times as much. Otherwise a damaged or hostile file could make the library read
   /// all of it into memory.
+  ///
+  /// An Ogg file does not say how large its comments are. No more than this is read of its beginning, where
+  /// they are, and what lies behind that is left out.
   std::size_t maxTextSize = 1024 * 1024;
 };
 
@@ -88,7 +91,8 @@ public:
 
   const Tags &tags() const;
 
-  /// How long the file plays, or nothing if it does not say or cannot tell.
+  /// How long the file plays, or nothing if it does not say or cannot tell. It can be wrong if isComplete()
+  /// is false.
   std::optional<std::chrono::milliseconds> duration() const;
 
   /// All pictures of the file, in the order the file has them.
@@ -102,10 +106,15 @@ public:
   const Picture *cover(std::uint64_t maxSize = std::numeric_limits<std::uint64_t>::max());
 
   /// Reads the image of \p picture, one of this file's. Returns an empty vector if it cannot be read.
+  /// The image is not kept, so calling this again can ask the source again.
   std::vector<std::uint8_t> readPicture(const Picture &picture);
 
   /// Whether every read succeeded so far. If not, the source failed or gave up, and something the file
-  /// has may be missing; what is there is right.
+  /// has may be missing. The tags and pictures that are there are right.
+  ///
+  /// The length may not be, because what corrects it can be among the missing: that an MP4 file is
+  /// fragmented, which leaves the length of its first part, or the exact number of samples behind the
+  /// audio of a WAV or CAF file, which leaves an estimate.
   bool isComplete() const;
 
 private:

@@ -18,8 +18,9 @@ namespace {
 constexpr std::size_t PAGE_HEADER_SIZE = 27;
 constexpr std::size_t CHECKSUM_OFFSET = 22;
 
-// Pages looked at from the start; the headers of a file take a handful.
-constexpr int MAX_HEAD_PAGES = 64;
+// Pages looked at from the start. Their size has a limit as well, which comes first unless they are nearly empty: some writers put
+// 4 KiB into a page, others 64.
+constexpr int MAX_HEAD_PAGES = 1024;
 
 // How much of the end of a file is searched for its last pages. That is more than the largest page, so the last one is
 // always whole in it.
@@ -158,9 +159,8 @@ public:
   /// Whether nothing more of the stream is needed.
   bool isDone() const { return done_; }
 
-  /// Takes the segments of \p page from its body \p body. Of a packet larger than \p maxPacketSize only the start is kept, which
-  /// has all text of a comment with a large picture, as most writers put that last.
-  void take(const Page &page, ByteView body, std::size_t maxPacketSize)
+  /// Takes the segments of \p page from \p body, its body or the start of that.
+  void take(const Page &page, ByteView body)
   {
     // The rest of a packet whose beginning was not seen is no packet, and one that is not continued has been cut off.
     bool skipping = page.continued && !unfinished_;
@@ -169,7 +169,7 @@ public:
     std::size_t position = 0;
     for(const std::uint8_t segment : page.lacing) {
       if(!skipping) {
-        const ByteView bytes = body.sub(position, std::min<std::size_t>(segment, maxPacketSize - packet_.size()));
+        const ByteView bytes = body.sub(position, segment);
         packet_.insert(packet_.end(), bytes.begin(), bytes.end());
       }
       position += segment;
@@ -184,6 +184,13 @@ public:
       }
     }
     unfinished_ = !page.lacing.empty() && page.lacing.back() == 255;
+  }
+
+  /// Makes do with what there is of the comment, when no more pages are read. Fields that are not whole are left out later.
+  void end()
+  {
+    if(codec && !done_)
+      finishPacket();
   }
 
 private:
@@ -208,9 +215,12 @@ private:
 /// The pages of several streams alternate in a file. Every stream begins with a packet that names its codec and one with a
 /// Vorbis comment, and the first pages of all streams come before anything else. How long a stream is, is said by the position
 /// on its last page, at the end of the file.
+///
+/// Nothing states the size of a comment, which can have pictures. So a part of the file from its start on is read, no larger than text
+/// may be, and what is not in it is left out.
 class OggReader final : public FormatReader {
 public:
-  OggReader(Reader &in, std::size_t maxPacketSize) : FormatReader(in), maxPacketSize_(maxPacketSize) {}
+  using FormatReader::FormatReader;
 
   bool read() override
   {
@@ -227,7 +237,9 @@ public:
       TagBlock block(tags_, TagForm::VorbisComment, index++);
       readVorbisComment(ByteView(*stream.comment).sub(*offset), block, pictures_);
     }
-    readLength();
+    // Any stream could be the longest.
+    if(allBegun_)
+      readLength();
     return true;
   }
 
@@ -238,12 +250,12 @@ private:
     return codec && codec->isVideo;
   }
 
-  /// Reads the pages at the start, until every stream has given its comment.
+  /// Reads the pages at the start, until every stream has given its comment or the limit is reached.
   bool readHead()
   {
+    const std::uint64_t end = std::min<std::uint64_t>(in_.size(), in_.maxTextSize());
     std::uint64_t position = 0;
-    bool allBegun = false;
-    for(int i = 0; i < MAX_HEAD_PAGES; ++i) {
+    for(int i = 0; i < MAX_HEAD_PAGES && (i == 0 || position < end); ++i) {
       const auto header = in_.read(position, PAGE_HEADER_SIZE);
       if(!header || !startsPage(*header))
         break;
@@ -252,20 +264,24 @@ private:
         break;
       const Page page = parsePage(*header, *lacing);
       if(!page.beginsStream)
-        allBegun = true;
-      else if(!allBegun && streams_.emplace(page.serial, Stream()).second)
+        allBegun_ = true;
+      else if(!allBegun_ && streams_.emplace(page.serial, Stream()).second)
         order_.push_back(page.serial);
+      position += page.headerSize();
       const auto stream = streams_.find(page.serial);
       if(stream != streams_.end() && !stream->second.isDone()) {
-        const auto body = in_.read(position + page.headerSize(), page.bodySize());
+        const std::uint64_t size = std::min<std::uint64_t>(page.bodySize(), end - std::min(end, position));
+        const auto body = in_.read(position, static_cast<std::size_t>(size));
         if(!body)
           break;
-        stream->second.take(page, *body, maxPacketSize_);
+        stream->second.take(page, *body);
       }
-      position += page.headerSize() + page.bodySize();
-      if(allBegun && std::all_of(streams_.begin(), streams_.end(), [](const auto &entry) { return entry.second.isDone(); }))
+      position += page.bodySize();
+      if(allBegun_ && std::all_of(streams_.begin(), streams_.end(), [](const auto &entry) { return entry.second.isDone(); }))
         break;
     }
+    for(auto &[serial, stream] : streams_)
+      stream.end();
     return !streams_.empty();
   }
 
@@ -316,17 +332,18 @@ private:
     setDuration(longest);
   }
 
-  const std::size_t maxPacketSize_;
   std::map<std::uint32_t, Stream> streams_;
   // The streams in the order they begin.
   std::vector<std::uint32_t> order_;
+  // Whether the pages that begin a stream have all been seen.
+  bool allBegun_ = false;
 };
 
 }  // namespace
 
 std::unique_ptr<FormatReader> makeOggReader(Reader &in)
 {
-  return std::make_unique<OggReader>(in, in.maxTextSize());
+  return std::make_unique<OggReader>(in);
 }
 
 }  // namespace tagcomp

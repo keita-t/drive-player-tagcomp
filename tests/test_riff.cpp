@@ -65,6 +65,19 @@ TEST(Wave, ACompressedFileIsTimedByItsSamples)
   EXPECT_EQ(TestFile(wav(fmt(mp3) + data(24000))).summary(), Summary().duration(2000)) << "without a count, by the average rate";
 }
 
+TEST(Wave, SamplesTheSourceDoesNotGiveLeaveTheLengthOpen)
+{
+  Format mp3;
+  mp3.tag = 0x55;
+  mp3.byteRate = 1000;
+  const Data bytes = wav(fmt(mp3) + fact(160000) + data(5000));
+  const TestFile whole(bytes, exactReads());
+  EXPECT_EQ(whole.summary(), Summary().duration(10000));
+  const TestFile file(bytes, exactReads(), whole.source.reads.size() - 1);
+  EXPECT_EQ(file.summary(), Summary()) << "the average rate would give 5000";
+  EXPECT_FALSE(file.media->isComplete());
+}
+
 TEST(Wave, PcmIsTimedByItsSizeWhateverFactSays)
 {
   EXPECT_EQ(TestFile(wav(fmt() + fact(1) + data(48000))).summary(), Summary().duration(1500));
