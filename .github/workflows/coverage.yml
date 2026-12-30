@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: LGPL-2.1-only
+name: Coverage
+
+# Runs the tests with a library that counts which of its lines they reach, and sends the result to Codecov.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DTAGCOMP_BUILD_TOOLS=OFF \
+              "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping"
+          cmake --build build --parallel 4
+
+      - name: Test
+        run: LLVM_PROFILE_FILE="$PWD/tests.profraw" build/tests/tagcomp-tests --gtest_brief=1
+
+      - name: Write the report
+        run: |
+          # The tools have to be of the version of the compiler.
+          tool() { clang++ --print-prog-name="$1"; }
+          "$(tool llvm-profdata)" merge -sparse tests.profraw -o tests.profdata
+          "$(tool llvm-cov)" report build/tests/tagcomp-tests -instr-profile=tests.profdata src include | tee -a "$GITHUB_STEP_SUMMARY"
+          "$(tool llvm-cov)" export build/tests/tagcomp-tests -instr-profile=tests.profdata -format=lcov src include >coverage.lcov
+
+      - name: Send it to Codecov
+        # A service that is down says nothing about the library: this step shows it, and the run goes on.
+        continue-on-error: true
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.lcov
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
