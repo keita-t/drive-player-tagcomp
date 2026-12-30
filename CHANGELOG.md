@@ -2,7 +2,7 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
-## Unreleased
+## 1.1.1
 
 - tagcomp is licensed under the Apache License 2.0 now. The versions 1.0.0 and 1.1.0 remain under the LGPL 2.1
 
