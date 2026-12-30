@@ -14,7 +14,9 @@ namespace tagcomp {
 ///
 /// Implement this to read files that are not on the local disk: a URL answered by range requests, an
 /// entry of an archive, a content provider. The library asks for few and rather large ranges
-/// (Options::readSize) and never for the same byte twice, so an implementation needs no cache.
+/// (Options::readSize) and never for the same byte twice, so an implementation needs no cache. Images
+/// are the exception, because they are not kept: each call of MediaFile::readPicture() can ask for the
+/// same one again.
 ///
 /// The library calls a source only from the thread that uses the MediaFile, and it catches nothing:
 /// an exception thrown by read() reaches the caller of the MediaFile.

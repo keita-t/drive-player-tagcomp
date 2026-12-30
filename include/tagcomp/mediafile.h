@@ -102,6 +102,7 @@ public:
   const Picture *cover(std::uint64_t maxSize = std::numeric_limits<std::uint64_t>::max());
 
   /// Reads the image of \p picture, one of this file's. Returns an empty vector if it cannot be read.
+  /// The image is not kept, so calling this again can ask the source again.
   std::vector<std::uint8_t> readPicture(const Picture &picture);
 
   /// Whether every read succeeded so far. If not, the source failed or gave up, and something the file
