@@ -213,178 +213,24 @@ TEST(Mp4, TheMovieHeaderTellsWhenItWasMade)
   EXPECT_EQ(TestFile(ftyp() + moov(mvhd(header))).text("CREATIONTIME"), "");
 }
 
-TEST(Mp4, AFragmentedFileHasItsLengthElsewhere)
+TEST(Mp4, AFragmentedFileHasNoLength)
 {
-  const Data fragments = box("moof", zeros(8)) + mdat(100);
-  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0)) + box("mvex", fullBox("mehd", be32(5000)))) + fragments).summary(), Summary().duration(5000));
-  const Data index = fullBox("sidx", be32(1) + be32(48000) + be32(0) + be32(0) + be16(0) + be16(2) + be32(100) + be32(48000) + be32(0) + be32(100) + be32(24000) + be32(0));
-  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0))) + index + fragments).summary(), Summary().duration(1500));
-  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0))) + fragments + index).summary(), Summary()) << "an index behind the media is that of something else";
-}
-
-TEST(Mp4, TheHeaderOfAFragmentedFileCanBeThatOfItsFirstPart)
-{
-  const Data header = mvhd(lasting(1000, 5000));
-  const Data fragments = box("moof", zeros(8)) + mdat(100) + box("moof", zeros(8)) + mdat(100);
-  const Data goesOn = moov(header + box("mvex", box("trex", zeros(24))));
-  EXPECT_EQ(TestFile(ftyp() + goesOn + mdat(100) + fragments).summary(), Summary());
-  EXPECT_EQ(TestFile(ftyp() + mdat(100) + goesOn + fragments).summary(), Summary());
-  EXPECT_EQ(TestFile(ftyp() + goesOn + fragments).summary(), Summary().duration(5000)) << "it has no part of its own";
-  EXPECT_EQ(TestFile(ftyp() + goesOn + mdat(100) + box("free")).summary(), Summary().duration(5000)) << "no fragment follows";
-  EXPECT_EQ(TestFile(ftyp() + mdat(100) + goesOn).summary(), Summary().duration(5000));
-  EXPECT_EQ(TestFile(ftyp() + moov(header) + mdat(100)).summary(), Summary().duration(5000));
-
-  const Data stated = moov(header + box("mvex", fullBox("mehd", be32(9000)) + box("trex", zeros(24))));
-  EXPECT_EQ(TestFile(ftyp() + stated + mdat(100) + fragments).summary(), Summary().duration(9000)) << "the length with all fragments";
-
-  // The first part is behind what is read at once, and the source does not give what follows it.
-  const TestFile file(ftyp() + goesOn + mdat(200000) + fragments, {}, 1);
-  EXPECT_EQ(file.summary(), Summary());
-  EXPECT_FALSE(file.media->isComplete());
-}
-
-TEST(Mp4, AnIndexOfASegmentIsNotThatOfTheFile)
-{
-  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)));
-  // One second of media, and an index of it that starts so many bytes behind the index.
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  const auto index = [&](unsigned version, std::size_t offset, unsigned kind = 0) {
-    const int width = version == 0 ? 4 : 8;
-    return fullBox("sidx", be32(1) + be32(48000) + big(0, width) + big(offset, width) + be16(0) + be16(1) + be32(kind << 31 | fragment.size()) + be32(48000) + be32(0), version);
-  };
-  const Data randomAccess = box("mfra", zeros(100));
-  for(const unsigned version : {0U, 1U}) {
-    SCOPED_TRACE(version);
-    const Data segment = index(version, 0) + fragment;
-    EXPECT_EQ(TestFile(start + segment).summary(), Summary().duration(1000));
-    EXPECT_EQ(TestFile(start + segment + randomAccess).summary(), Summary().duration(1000));
-    EXPECT_EQ(TestFile(start + index(version, 0, 1) + fragment).summary(), Summary().duration(1000)) << "of further indexes";
-    EXPECT_EQ(TestFile(start + segment + segment).summary(), Summary());
-    EXPECT_EQ(TestFile(start + segment + segment + randomAccess).summary(), Summary());
-    EXPECT_EQ(TestFile(start + segment + box("styp", "msdh") + segment).summary(), Summary());
-    EXPECT_EQ(TestFile(start + segment + fragment).summary(), Summary());
-    // Two tracks have an index each, and the first of them skips the second.
-    const Data tracks = index(version, index(version, 0).size()) + index(version, 0) + fragment;
-    EXPECT_EQ(TestFile(start + tracks).summary(), Summary().duration(1000));
-    EXPECT_EQ(TestFile(start + tracks + tracks).summary(), Summary());
+  // Whatever it states: the length of its first part or of all, the one with all fragments, and an index.
+  const Data extends = box("mvex", box("trex", zeros(24)));
+  const Data stated = box("mvex", fullBox("mehd", be32(5000)) + box("trex", zeros(24)));
+  const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(124) + be32(5000) + be32(0));
+  const Data fragment = box("moof", zeros(8)) + mdat(100);
+  const Data title = udta(itunes(item("\251nam", "Title")));
+  for(const std::uint64_t length : {0U, 5000U}) {
+    const Data header = mvhd(lasting(1000, length));
+    EXPECT_EQ(TestFile(ftyp() + moov(header + title + extends) + mdat(100) + fragment).summary(), Summary().title("Title"));
+    EXPECT_EQ(TestFile(ftyp() + moov(header + title + extends) + index + fragment).summary(), Summary().title("Title"));
+    EXPECT_EQ(TestFile(ftyp() + moov(header + stated + title) + fragment).summary(), Summary().title("Title"));
   }
-
-  const TestFile cut((start + index(0, 0) + fragment).substr(0, start.size() + 200));
-  EXPECT_EQ(cut.summary(), Summary().duration(1000)) << "a file that is cut off keeps the length it states";
-}
-
-TEST(Mp4, TheLongestTrackTimesAFragmentedFile)
-{
-  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)));
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  // An index of so many fragments, one second each, that starts so many bytes behind the index.
-  const auto index = [&](std::uint32_t track, std::size_t fragments, std::size_t offset) {
-    Data references;
-    for(std::size_t i = 0; i < fragments; ++i)
-      references += be32(fragment.size()) + be32(1000) + be32(0);
-    return fullBox("sidx", be32(track) + be32(1000) + be32(0) + be32(offset) + be16(0) + be16(fragments) + references);
-  };
-  const Data fragments = fragment + fragment + fragment;
-  // A track that ends after the first of three fragments, before and behind the one that goes on.
-  const Data shortFirst = index(1, 1, index(2, 3, 0).size()) + index(2, 3, 0);
-  const Data shortLast = index(1, 3, index(2, 1, 0).size()) + index(2, 1, 0);
-  for(const Data &indexes : {shortFirst, shortLast}) {
-    EXPECT_EQ(TestFile(start + indexes + fragments).summary(), Summary().duration(3000));
-    EXPECT_EQ(TestFile(start + indexes + fragments + fragment).summary(), Summary()) << "neither is for the last fragment";
-  }
-
-  // The source gives the first index and not the second.
-  const TestFile whole(start + shortFirst + fragments, exactReads());
-  EXPECT_EQ(whole.summary(), Summary().duration(3000));
-  for(std::size_t reads = 0; reads < whole.source.reads.size(); ++reads) {
-    const TestFile file(whole.data, exactReads(), reads);
-    EXPECT_TRUE(!file || file.summary() == Summary()) << reads;
-  }
-}
-
-TEST(Mp4, ATrackCanHaveSeveralIndexes)
-{
-  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)) + track(1));
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  const std::size_t indexSize = sidx(1, 0, 0, {{}}).size();
-  // One index for each fragment, all of them before the first fragment. The clock is at an hour when they start.
-  const auto indexes = [&](std::size_t count) {
-    Data out;
-    for(std::size_t i = 0; i < count; ++i)
-      out += sidx(1, static_cast<std::uint32_t>(3600000 + 2000 * i), (count - 1 - i) * indexSize + i * fragment.size(), {{fragment.size(), 2000}});
-    return out;
-  };
-  const auto fragments = [&](std::size_t count) {
-    Data out;
-    for(std::size_t i = 0; i < count; ++i)
-      out += fragment;
-    return out;
-  };
-  EXPECT_EQ(TestFile(start + indexes(3) + fragments(3)).summary(), Summary().duration(6000));
-  EXPECT_EQ(TestFile(start + indexes(3) + fragments(4)).summary(), Summary());
-  EXPECT_EQ(TestFile(start + indexes(200) + fragments(200)).summary(), Summary()) << "more than are looked at";
-
-  Data damaged = indexes(3);
-  damaged.replace(16, 4, zeros(4));
-  EXPECT_EQ(TestFile(start + damaged + fragments(3)).summary(), Summary()) << "the first index has no time scale";
-
-  // An index of these indexes, whose length is theirs once more.
-  const Data parent = sidx(1, 3600000, 0, {{indexSize, 2000, true}, {indexSize, 2000, true}, {indexSize + 3 * fragment.size(), 2000, true}});
-  EXPECT_EQ(TestFile(start + parent + indexes(3) + fragments(3)).summary(), Summary().duration(6000));
-}
-
-TEST(Mp4, ATrackCanStartLate)
-{
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  const Data first = sidx(1, 0, sidx(2, 0, 0, {{}}).size(), {{fragment.size(), 5000}});
-  const Data second = sidx(2, 3000, 0, {{fragment.size(), 4000}});
-  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0)) + track(1) + track(2)) + first + second + fragment).summary(), Summary().duration(7000));
-}
-
-TEST(Mp4, ATrackWithoutAnIndexLeavesTheLengthOpen)
-{
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  const Data index = sidx(7, 0, 0, {{fragment.size(), 5000}});
-  const auto summary = [&](const Data &boxes) { return TestFile(ftyp() + moov(mvhd(lasting(1000, 0)) + boxes) + index + fragment).summary(); };
-  for(const unsigned version : {0U, 1U}) {
-    EXPECT_EQ(summary(track(7, version)), Summary().duration(5000)) << version;
-    EXPECT_EQ(summary(track(7, version) + track(8, version)), Summary()) << version;
-    EXPECT_EQ(summary(track(8, version) + track(7, version)), Summary()) << version;
-  }
-  EXPECT_EQ(summary(track(1)), Summary().duration(5000)) << "the index of the only track, by another number";
-  EXPECT_EQ(summary(track(7) + trak(500)), Summary()) << "a track without a header";
-  EXPECT_EQ(summary(track(7) + track(8) + box("mvex", fullBox("mehd", be32(6000)))), Summary().duration(6000)) << "the length that is stated for all of them";
-}
-
-TEST(Mp4, WhatDoesNotPlayCanFollowTheFragments)
-{
-  const Data fragment = box("moof", zeros(8)) + mdat(1000);
-  const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(fragment.size()) + be32(1000) + be32(0));
-  const Data segment = index + fragment;
-  const Data start = ftyp() + moov(mvhd(lasting(1000, 0))) + segment;
-  const Data randomAccess = box("mfra", zeros(100));
-  for(const Data &rest : {box("free", zeros(8)), box("free", zeros(8)) + randomAccess, box("skip") + box("uuid", zeros(20)) + randomAccess, randomAccess + box("free"), zeros(5)})
-    EXPECT_EQ(TestFile(start + rest).summary(), Summary().duration(1000)) << rest.size();
-  EXPECT_EQ(TestFile(start + box("free", zeros(8)) + segment).summary(), Summary());
-  EXPECT_EQ(TestFile(start + box("emsg", zeros(20)) + fragment).summary(), Summary());
   Data padding;
-  for(int i = 0; i < 2000; ++i)
+  for(int i = 0; i < 100; ++i)
     padding += box("free");
-  const TestFile file(start + padding, exactReads());
-  EXPECT_EQ(file.summary(), Summary()) << "nobody knows what is behind that";
-  EXPECT_LT(file.source.reads.size(), 200U);
-}
-
-TEST(Mp4, WhatFollowsTheIndexHasToBeKnown)
-{
-  const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(200008) + be32(5000) + be32(0));
-  const Data data = ftyp() + moov(mvhd(lasting(1000, 0)) + udta(itunes(item("\251nam", "Title")))) + index + mdat(200000) + box("mfra", zeros(100));
-  const TestFile whole(data);
-  EXPECT_EQ(whole.summary(), Summary().title("Title").duration(5000));
-  EXPECT_EQ(whole.source.reads.size(), 2U);
-  const TestFile file(data, {}, 1);
-  EXPECT_EQ(file.summary(), Summary().title("Title"));
-  EXPECT_FALSE(file.media->isComplete());
+  EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 5000)) + padding + extends) + fragment).summary(), Summary()) << "more boxes than are looked at";
 }
 
 TEST(Mp4, TheFragmentsAreNotRead)

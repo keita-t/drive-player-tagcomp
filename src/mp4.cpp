@@ -192,6 +192,9 @@ std::string userText(ByteView bytes, std::uint16_t language)
 /// A file is a list of boxes, one of which holds the media and is skipped, and one, the movie box, everything that is read
 /// here. The boxes of the tracks, most of the movie box of a long video, are skipped as well.
 ///
+/// A movie can go on in fragments behind its box. Such a file is given no length. What it states can be that of all, but also that of
+/// its first part, of one track or of one segment, and only the fragments, which can be thousands, would tell which.
+///
 /// Writers keep tags in five forms, which are read in this order of precedence:
 ///   1. an iTunes item list, by taggers and iTunes: a \c meta box with an \c ilst box in the user data
 ///   2. QuickTime metadata, by Apple's devices: the same, with a \c keys box that names the items
@@ -206,7 +209,6 @@ public:
   {
     // The walk ends at the movie box: what follows it can be thousands of fragments.
     std::optional<Box> movie;
-    bool hasMedia = false;
     std::uint64_t position = 0;
     for(std::size_t i = 0; i < MAX_BOXES && !movie; ++i) {
       const auto box = boxAt(position, in_.size());
@@ -214,7 +216,6 @@ public:
         return false;
       if(box->type == type("moov"))
         movie = box;
-      hasMedia = hasMedia || box->type == type("mdat");
       position = box->end;
     }
     if(!movie)
@@ -229,7 +230,9 @@ public:
       if(child.type == type("meta"))
         readMetadata(child);
     }
-    readLength(children, movie->end, hasMedia);
+    // Only a movie with an mvex box can go on in fragments. One with more boxes than are looked at can have it behind them.
+    const bool isWhole = !find(children, type("mvex")) && children.size() < MAX_BOXES;
+    readMovieHeader(find(children, type("mvhd")), isWhole);
     return true;
   }
 
@@ -572,180 +575,28 @@ private:
     }
   }
 
-  /// Finds the length of the file. \p boxes are those of the movie box, which ends at \p position, and \p hasMedia says whether there are
-  /// media before it.
-  void readLength(const std::vector<Box> &boxes, std::uint64_t position, bool hasMedia)
-  {
-    const double length = readMovieHeader(find(boxes, type("mvhd")));
-    // Only a movie with this box can go on in fragments.
-    const Box *extends = find(boxes, type("mvex"));
-    const double withFragments = extends ? lengthWithFragments(*extends) : 0;
-    if(withFragments > 0)
-      setDuration(withFragments);
-    else if(length <= 0)
-      readIndexes(boxes, position);
-    else if(!extends || (isLengthOfAll(position, hasMedia) && in_.isComplete()))
-      setDuration(length);
-  }
-
-  /// When the movie was made, its time scale and its length; version 1 has more room for the times. Returns the length in milliseconds,
-  /// or zero if it is not known.
-  double readMovieHeader(const Box *box)
+  /// When the movie was made and, if it \p isWhole, how long it plays; version 1 has more room for the times.
+  void readMovieHeader(const Box *box, bool isWhole)
   {
     const auto bytes = box ? dataOf(*box) : std::nullopt;
     if(!bytes)
-      return 0;
+      return;
     const ByteView data(*bytes);
     const bool isLong = data[0] == 1;
     const std::uint64_t created = isLong ? data.be64(4) : data.be32(4);
-    timeScale_ = isLong ? data.be32(20) : data.be32(12);
+    const std::uint32_t timeScale = isLong ? data.be32(20) : data.be32(12);
     const std::uint64_t length = isLong ? data.be64(24) : data.be32(16);
+    // Every bit set stands for a length that is not known.
+    if(isWhole && timeScale > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX))
+      setDuration(static_cast<double>(length) * 1000.0 / timeScale);
     // Seconds since 1904, or zero if the writer did not say.
     constexpr std::int64_t SECONDS_FROM_1904_TO_1970 = 2082844800;
     if(created > 0 && created <= std::uint64_t {INT64_MAX}) {
       TagBlock block(tags_, TagForm::Mp4MovieHeader);
       block.add("CREATIONTIME", "mvhd", utcTime(static_cast<std::int64_t>(created) - SECONDS_FROM_1904_TO_1970));
     }
-    // Every bit set stands for a length that is not known.
-    return timeScale_ > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX) ? static_cast<double>(length) * 1000.0 / timeScale_ : 0;
   }
 
-  /// The length of the movie with all of its fragments in milliseconds, or zero if the \c mvex box \p extends does not state it.
-  double lengthWithFragments(const Box &extends)
-  {
-    const auto data = dataOf(extends);
-    if(!data || timeScale_ == 0)
-      return 0;
-    for(const Child &child : childrenOf(*data)) {
-      if(child.type == type("mehd"))
-        return static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_;
-    }
-    return 0;
-  }
-
-  /// Whether the length in the movie header is that of the whole file, when fragments can follow the movie box.
-  ///
-  /// A writer that has put all media into fragments can only mean their length. But the first part of a movie can also be like a file
-  /// without fragments, which is what FFmpeg does unless it is told otherwise, and then the header has the length of that part.
-  bool isLengthOfAll(std::uint64_t position, bool hasMedia)
-  {
-    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
-      if(!in_.contains(position, 8))
-        return true;
-      const auto box = boxAt(position, in_.size());
-      if(!box)
-        return false;
-      if(box->type == type("moof"))
-        return !hasMedia;
-      hasMedia = hasMedia || box->type == type("mdat");
-      position = box->end;
-    }
-    return false;
-  }
-
-  /// What a segment index says of the media it covers.
-  struct Index {
-    std::uint32_t track = 0;     ///< the ID of the track they are in
-    double start = 0;            ///< when they begin to play, in milliseconds
-    double end = 0;              ///< when they have played
-    std::uint64_t mediaEnd = 0;  ///< where in the file they end
-  };
-
-  /// The index with the data \p data, which end at \p end, or nothing if it does not tell the time.
-  static std::optional<Index> indexIn(ByteView data, std::uint64_t end)
-  {
-    // A version and flags, the ID of the track, the time scale, the earliest time and the offset from the index to its media, a
-    // reserved number, the number of references and for each its size below a bit for its kind, its length and three more bit fields.
-    const bool isLong = data[0] != 0;
-    const std::uint32_t scale = data.be32(8);
-    if(scale == 0)
-      return std::nullopt;
-    const std::uint64_t start = isLong ? data.be64(12) : data.be32(12);
-    const std::size_t references = isLong ? 28 : 20;
-    const std::size_t count = data.be16(references + 2);
-    std::uint64_t length = 0;
-    std::uint64_t mediaEnd = saturatingAdd(end, isLong ? data.be64(20) : data.be32(16));
-    for(std::size_t i = 0; i < count; ++i) {
-      mediaEnd = saturatingAdd(mediaEnd, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
-      length += data.be32(references + 4 + 12 * i + 4);
-    }
-    const auto milliseconds = [scale](std::uint64_t time) { return static_cast<double>(time) * 1000.0 / scale; };
-    return Index {data.be32(4), milliseconds(start), milliseconds(saturatingAdd(start, length)), mediaEnd};
-  }
-
-  /// Whether \p indexes have one for every track among \p boxes, those of the movie box. The only track of a file needs none with its
-  /// ID, as there is no other the index could be for.
-  bool haveAllTracks(const std::vector<Index> &indexes, const std::vector<Box> &boxes)
-  {
-    // The header is the first box of a track in all but a few files.
-    constexpr std::size_t MAX_BOXES_OF_TRACK = 4;
-    std::size_t tracks = 0;
-    bool haveAll = true;
-    for(const Box &box : boxes) {
-      if(box.type != type("trak"))
-        continue;
-      ++tracks;
-      const auto parts = boxesIn(box.dataStart, box.end, MAX_BOXES_OF_TRACK);
-      const Box *header = find(parts, type("tkhd"));
-      const auto data = header ? dataOf(*header) : std::nullopt;
-      // The ID is behind a version, flags and two times, which have more room in version 1.
-      const std::uint32_t id = data ? ByteView(*data).be32((*data)[0] == 1 ? 20 : 12) : 0;
-      haveAll = haveAll && std::any_of(indexes.begin(), indexes.end(), [id](const Index &index) { return index.track == id; });
-    }
-    return haveAll || tracks == 1;
-  }
-
-  /// Whether nothing at \p position and behind it plays: there is only the index for random access, padding and the like.
-  bool isBehindMedia(std::uint64_t position)
-  {
-    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
-      if(!in_.contains(position, 8))
-        return true;
-      const auto box = boxAt(position, in_.size());
-      if(!box || box->type == type("moof") || box->type == type("mdat") || box->type == type("sidx") || box->type == type("styp"))
-        return false;
-      position = box->end;
-    }
-    return false;
-  }
-
-  /// The length of a file whose movie header was written before its media, by the segment indexes. They are between the end of the
-  /// movie box, \p position, and the first fragment. \p boxes are those of the movie box.
-  ///
-  /// A track can have several indexes, one after the other or one for others, and each of them says when its media play. Every track
-  /// needs one, because any could be the longest. Indexes can also be for the first segment only, with further ones before each of the
-  /// others. They are as many as a file has segments, so its length stays open.
-  void readIndexes(const std::vector<Box> &boxes, std::uint64_t position)
-  {
-    std::vector<Index> indexes;
-    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
-      const auto box = boxAt(position, in_.size());
-      if(!box || box->type == type("moof") || box->type == type("mdat"))
-        break;
-      if(box->type == type("sidx")) {
-        // The media of one that cannot be read could play first or last.
-        const auto data = dataOf(*box);
-        const auto index = data ? indexIn(*data, box->end) : std::nullopt;
-        if(!index)
-          return;
-        indexes.push_back(*index);
-      }
-      position = box->end;
-    }
-    if(indexes.empty() || !haveAllTracks(indexes, boxes))
-      return;
-    Index whole = indexes.front();
-    for(const Index &index : indexes) {
-      whole.start = std::min(whole.start, index.start);
-      whole.end = std::max(whole.end, index.end);
-      whole.mediaEnd = std::max(whole.mediaEnd, index.mediaEnd);
-    }
-    // A source that has failed can have kept an index.
-    if(isBehindMedia(whole.mediaEnd) && in_.isComplete())
-      setDuration(whole.end - whole.start);
-  }
-
-  std::uint32_t timeScale_ = 0;
   // The covr items of the item list, whose images have not been looked up yet.
   std::vector<Box> covers_;
 };

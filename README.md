@@ -41,7 +41,7 @@ The library only reads. It has no function that writes to a file.
 | Format | Tags | Pictures | Length |
 |---|---|---|---|
 | Matroska, WebM | Tags at every level, the title and date of the segment | Attached images | Segment information |
-| MP4, M4A, QuickTime, 3GPP | iTunes item list, QuickTime metadata and user data, 3GPP assets, ID3v2 | `covr` items, ID3v2 | Movie header, or the index of a fragmented file |
+| MP4, M4A, QuickTime, 3GPP | iTunes item list, QuickTime metadata and user data, 3GPP assets, ID3v2 | `covr` items, ID3v2 | Movie header, unless the file is fragmented |
 | WAV, RF64, BW64 | ID3v2, `INFO` list | ID3v2 | Size of the audio |
 | AVI | `INFO` list | | Video stream |
 | ASF (WMA, WMV) | Content description, attributes of the file | `WM/Picture` | File properties |
@@ -114,6 +114,7 @@ fuzzer with the sanitizers of Clang; the tests check the same promises with cut 
 
 - Tags that describe a part of a file, such as a track or a chapter of a Matroska file
 - Properties of the audio and video, such as the sample rate
+- The length of a fragmented MP4 file. What such a file states can be the length of a part of it
 - Compressed and encrypted frames of an ID3v2 tag
 - Text in a code page the file does not name. Where a format leaves the encoding open, text is UTF-8 or else Latin-1
 - FLAC, MP3 and other files that are not in one of the containers above. [TagLib](https://taglib.org) reads those, and

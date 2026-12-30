@@ -40,7 +40,7 @@ int main()
 | 形式 | タグ | 画像 | 長さ |
 |---|---|---|---|
 | Matroska、WebM | 各 level のタグ、segment の title と日付 | 添付画像 | segment の情報 |
-| MP4、M4A、QuickTime、3GPP | iTunes の item list、QuickTime の metadata と user data、3GPP asset、ID3v2 | `covr`、ID3v2 | movie header。fragment 形式では、その index |
+| MP4、M4A、QuickTime、3GPP | iTunes の item list、QuickTime の metadata と user data、3GPP asset、ID3v2 | `covr`、ID3v2 | movie header（fragment 形式を除く） |
 | WAV、RF64、BW64 | ID3v2、`INFO` list | ID3v2 | 音声データの大きさ |
 | AVI | `INFO` list | | 映像 stream |
 | ASF（WMA、WMV） | Content Description、ファイルの属性 | `WM/Picture` | File Properties |
@@ -115,6 +115,7 @@ auto file = tagcomp::MediaFile::open(source);
 
 - ファイルの一部を説明するタグ（Matroska の track や chapter のタグなど）
 - sample rate など、音声と映像の属性
+- fragment 形式の MP4 の長さ。ファイルに書かれている長さが、一部分だけのものである場合があるためです
 - ID3v2 タグの、圧縮または暗号化された frame
 - ファイルに記録のない code page の文字列。文字コードを定めていない形式では、UTF-8 として正しければ UTF-8、そうでなければ Latin-1 として読みます
 - FLAC や MP3 など、上の container に入っていないファイル。これらは [TagLib](https://taglib.org) が読みます。タグの名前は TagLib の property 名に

@@ -45,7 +45,7 @@ const std::vector<Sample> &expectations()
     {"sample.mov", Format::Mp4, Summary().title("Sample title").artist("Sample artist").album("Sample album").genre("Sample genre").year(2019).duration(1000)},
     {"sample-keys.mov", Format::Mp4, allFields().duration(1000)},
     {"sample.3gp", Format::Mp4, fields().duration(1000)},
-    {"sample-fragmented.m4a", Format::Mp4, allFields().duration(1128)},
+    {"sample-fragmented.m4a", Format::Mp4, allFields()},
     {"sample.caf", Format::Caf, allFields().duration(1000)},
     {"sample.flv", Format::Flv, allFields().duration(1000)},
     {"sample.rm", Format::RealMedia, Summary().title("Sample title").duration(1000)},
