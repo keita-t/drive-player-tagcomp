@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+#ifndef TAGCOMP_MEDIAFILE_H
+#define TAGCOMP_MEDIAFILE_H
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+#include <tagcomp/export.h>
+#include <tagcomp/picture.h>
+#include <tagcomp/source.h>
+#include <tagcomp/tags.h>
+
+namespace tagcomp {
+
+/// The containers the library reads.
+enum class Format {
+  Matroska,   ///< Matroska and WebM (.mkv, .mka, .webm)
+  Wave,       ///< WAV, RF64 and BW64 (.wav)
+  Avi,        ///< AVI (.avi)
+  Asf,        ///< Windows Media (.wma, .wmv, .asf)
+  Ogg,        ///< Ogg with Theora, Ogg Media, Vorbis, Opus, FLAC or Speex streams (.ogv, .ogm, .ogg)
+  Mp4,        ///< MP4, QuickTime and 3GPP (.mp4, .m4a, .m4b, .m4v, .mov, .3gp, .3g2, .3ga)
+  Caf,        ///< Core Audio Format (.caf)
+  Flv,        ///< Flash Video (.flv)
+  RealMedia,  ///< RealMedia (.rm, .rmvb, .ra)
+  Oma,        ///< OpenMG audio (.oma, .aa3)
+  Midi,       ///< Standard MIDI Files (.mid, .midi, .kar)
+};
+
+/// A name for \p format that can be shown to a user, such as "Matroska".
+TAGCOMP_EXPORT std::string_view nameOf(Format format);
+
+/// The format \p source has according to its first bytes, or nothing if the library does not read it.
+/// This only looks at the beginning: a damaged file can still fail to open.
+TAGCOMP_EXPORT std::optional<Format> detectFormat(Source &source);
+
+/// How a file is read. The defaults suit local files as well as files behind a network.
+struct Options {
+  /// The least number of bytes to ask a source for at once. The structures that hold tags are small and
+  /// often lie next to each other, so one larger read serves many of them.
+  std::size_t readSize = 64 * 1024;
+
+  /// A structure that holds text and is larger than this is left out, so that a damaged or hostile
+  /// file cannot make the library read all of it into memory.
+  std::size_t maxTextSize = 1024 * 1024;
+};
+
+/// A media file whose tags have been read.
+///
+/// \code
+/// if (auto file = tagcomp::MediaFile::open("concert.mkv")) {
+///   std::cout << file->tags().text("TITLE") << '\n';
+///   if (const tagcomp::Picture *cover = file->cover())
+///     show(file->readPicture(*cover));
+/// }
+/// \endcode
+///
+/// Opening reads the structures that hold text and the length, and skips the media between them.
+/// Pictures are looked for when they are first asked for and read one by one, so a file costs no more
+/// than what is used of it. Files are only read, never changed.
+///
+/// Different objects can be used from different threads at the same time, one object cannot.
+class TAGCOMP_EXPORT MediaFile {
+public:
+  /// Opens the file of \p source, which must outlive the returned object. Returns nothing if the
+  /// library does not read files of this format.
+  static std::optional<MediaFile> open(Source &source, const Options &options = {});
+
+  /// Opens a file of the local file system.
+  static std::optional<MediaFile> open(const std::filesystem::path &path, const Options &options = {});
+
+  ~MediaFile();
+  MediaFile(MediaFile &&) noexcept;
+  MediaFile &operator=(MediaFile &&) noexcept;
+
+  Format format() const;
+
+  const Tags &tags() const;
+
+  /// How long the file plays, or nothing if it does not say or cannot tell.
+  std::optional<std::chrono::milliseconds> duration() const;
+
+  /// All pictures of the file, in the order the file has them.
+  const std::vector<Picture> &pictures();
+
+  /// The picture that represents the file best, of those not larger than \p maxSize bytes: its front
+  /// cover, or its first picture if none is marked as such. Null if there is none. The pointer stays
+  /// valid until pictures() or cover() is called again.
+  ///
+  /// This can cost less than pictures(), because the search ends at the front cover.
+  const Picture *cover(std::uint64_t maxSize = std::numeric_limits<std::uint64_t>::max());
+
+  /// Reads the image of \p picture, one of this file's. Returns an empty vector if it cannot be read.
+  std::vector<std::uint8_t> readPicture(const Picture &picture);
+
+  /// Whether every read succeeded so far. If not, the source failed or gave up, and something the file
+  /// has may be missing; what is there is right.
+  bool isComplete() const;
+
+private:
+  class Implementation;
+  explicit MediaFile(std::unique_ptr<Implementation> implementation);
+
+  std::unique_ptr<Implementation> implementation_;
+};
+
+}  // namespace tagcomp
+
+#endif

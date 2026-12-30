@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: LGPL-2.1-only
+cmake_minimum_required(VERSION 3.16)
+
+project(tagcomp
+  VERSION 1.0.0
+  DESCRIPTION "Reads the tags, pictures and length of media files in containers from Matroska to MIDI"
+  HOMEPAGE_URL "https://github.com/keita-t/drive-player-tagcomp"
+  LANGUAGES CXX)
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+  set(TAGCOMP_IS_TOP_LEVEL ON)
+else()
+  set(TAGCOMP_IS_TOP_LEVEL OFF)
+endif()
+
+# BUILD_SHARED_LIBS decides between a shared and a static library, as usual.
+option(TAGCOMP_BUILD_TOOLS "Build the tagcomp command" ${TAGCOMP_IS_TOP_LEVEL})
+option(TAGCOMP_BUILD_TESTS "Build the tests" ${TAGCOMP_IS_TOP_LEVEL})
+option(TAGCOMP_BUILD_FUZZER "Build the fuzzer, which needs Clang" OFF)
+option(TAGCOMP_INSTALL "Generate the install rules" ${TAGCOMP_IS_TOP_LEVEL})
+option(TAGCOMP_WARNINGS_AS_ERRORS "Treat the warnings of the compiler as errors" OFF)
+
+include(GNUInstallDirs)
+
+configure_file(cmake/version.h.in "${PROJECT_BINARY_DIR}/include/tagcomp/version.h" @ONLY)
+
+set(TAGCOMP_PUBLIC_HEADERS
+  include/tagcomp/export.h
+  include/tagcomp/mediafile.h
+  include/tagcomp/picture.h
+  include/tagcomp/source.h
+  include/tagcomp/tagcomp.h
+  include/tagcomp/tags.h
+  "${PROJECT_BINARY_DIR}/include/tagcomp/version.h")
+
+add_library(tagcomp
+  ${TAGCOMP_PUBLIC_HEADERS}
+  src/asf.cpp
+  src/bytes.h
+  src/caf.cpp
+  src/flv.cpp
+  src/formatreader.cpp
+  src/formatreader.h
+  src/id3v2.cpp
+  src/id3v2.h
+  src/matroska.cpp
+  src/mediafile.cpp
+  src/midi.cpp
+  src/mp4.cpp
+  src/names.cpp
+  src/names.h
+  src/ogg.cpp
+  src/oma.cpp
+  src/reader.cpp
+  src/reader.h
+  src/realmedia.cpp
+  src/riff.cpp
+  src/source.cpp
+  src/tags.cpp
+  src/text.cpp
+  src/text.h
+  src/vorbiscomment.cpp
+  src/vorbiscomment.h)
+add_library(tagcomp::tagcomp ALIAS tagcomp)
+
+target_compile_features(tagcomp PUBLIC cxx_std_17)
+target_include_directories(tagcomp PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(tagcomp PROPERTIES
+  CXX_EXTENSIONS OFF
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+  VERSION ${PROJECT_VERSION}
+  SOVERSION ${PROJECT_VERSION_MAJOR})
+
+get_target_property(tagcomp_type tagcomp TYPE)
+if(tagcomp_type STREQUAL "SHARED_LIBRARY")
+  target_compile_definitions(tagcomp PRIVATE TAGCOMP_BUILDING)
+else()
+  target_compile_definitions(tagcomp PUBLIC TAGCOMP_STATIC)
+  set(TAGCOMP_PC_CFLAGS " -DTAGCOMP_STATIC")
+endif()
+
+function(tagcomp_enable_warnings target)
+  if(MSVC)
+    # C4251: members of standard library types in exported classes. The library and its user have to be built with the same
+    # standard library anyway.
+    target_compile_options(${target} PRIVATE /W4 /wd4251 /utf-8 $<$<BOOL:${TAGCOMP_WARNINGS_AS_ERRORS}>:/WX>)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow $<$<BOOL:${TAGCOMP_WARNINGS_AS_ERRORS}>:-Werror>)
+  endif()
+endfunction()
+tagcomp_enable_warnings(tagcomp)
+
+if(TAGCOMP_BUILD_TOOLS)
+  add_subdirectory(tools)
+endif()
+
+if(TAGCOMP_BUILD_FUZZER)
+  add_subdirectory(fuzz)
+endif()
+
+if(TAGCOMP_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+if(TAGCOMP_INSTALL)
+  include(CMakePackageConfigHelpers)
+  set(TAGCOMP_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/tagcomp")
+
+  install(TARGETS tagcomp EXPORT tagcomp-targets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES ${TAGCOMP_PUBLIC_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/tagcomp)
+  install(EXPORT tagcomp-targets NAMESPACE tagcomp:: DESTINATION ${TAGCOMP_CMAKE_DIR})
+
+  configure_package_config_file(cmake/tagcomp-config.cmake.in "${PROJECT_BINARY_DIR}/tagcomp-config.cmake"
+    INSTALL_DESTINATION ${TAGCOMP_CMAKE_DIR})
+  write_basic_package_version_file("${PROJECT_BINARY_DIR}/tagcomp-config-version.cmake" COMPATIBILITY SameMajorVersion)
+  install(FILES
+    "${PROJECT_BINARY_DIR}/tagcomp-config.cmake"
+    "${PROJECT_BINARY_DIR}/tagcomp-config-version.cmake"
+    DESTINATION ${TAGCOMP_CMAKE_DIR})
+
+  # Where the headers and the library are is stated relative to this file, so that an installed tree can be moved.
+  file(RELATIVE_PATH TAGCOMP_PC_PREFIX "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
+  configure_file(cmake/tagcomp.pc.in "${PROJECT_BINARY_DIR}/tagcomp.pc" @ONLY)
+  install(FILES "${PROJECT_BINARY_DIR}/tagcomp.pc" DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+endif()

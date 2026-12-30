@@ -1,0 +1,213 @@
+# SPDX-License-Identifier: LGPL-2.1-only
+name: Build
+
+# Builds and tests the library with the compilers and on the systems it is meant for, and lets a fuzzer look for bytes it cannot stand.
+# A tag v<version> makes the source of that version a Release as well, once everything has passed.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, GCC, shared library
+            options: -DBUILD_SHARED_LIBS=ON
+          - name: Linux, the oldest GCC
+            packages: g++-9
+            options: -DCMAKE_CXX_COMPILER=g++-9
+          - name: Linux, Clang and libc++, C++23
+            packages: libc++-dev libc++abi-dev
+            options: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_CXX_STANDARD=23
+          - name: Linux, sanitizers
+            configuration: RelWithDebInfo
+            options: >-
+              -DCMAKE_CXX_COMPILER=clang++
+              "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+          - name: Linux, 32 bits
+            packages: g++-multilib
+            options: -DCMAKE_CXX_FLAGS=-m32
+          - name: Linux, big-endian
+            packages: g++-s390x-linux-gnu qemu-user-static
+            options: >-
+              -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++
+              "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x-static;-L;/usr/s390x-linux-gnu"
+          - name: macOS
+            os: macos-latest
+          - name: Windows, static library
+            os: windows-latest
+          - name: Windows, 32 bits, shared library
+            os: windows-latest
+            options: -A Win32 -DBUILD_SHARED_LIBS=ON
+    env:
+      CONFIGURATION: ${{ matrix.configuration || 'Release' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install packages
+        if: matrix.packages
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ${{ matrix.packages }}
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=$CONFIGURATION -DTAGCOMP_WARNINGS_AS_ERRORS=ON ${{ matrix.options }}
+
+      - name: Build
+        run: cmake --build build --config $CONFIGURATION
+
+      - name: Test
+        run: ctest --test-dir build --build-config $CONFIGURATION --parallel 4 --output-on-failure
+
+  install:
+    name: Use from another project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install, move and use the library
+        run: |
+          for shared in OFF ON; do
+              cmake -S . -B build-$shared -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=$shared -DTAGCOMP_BUILD_TESTS=OFF \
+                  -DCMAKE_INSTALL_PREFIX="$PWD/first-$shared"
+              cmake --build build-$shared --target install
+              mv first-$shared installed-$shared
+
+              cmake -S tests/consumer -B consumer-$shared -DCMAKE_PREFIX_PATH="$PWD/installed-$shared"
+              cmake --build consumer-$shared
+              consumer-$shared/consumer tests/data/sample.m4a | grep -Fx 'Sample title'
+
+              export PKG_CONFIG_PATH="$(dirname "$(find "$PWD/installed-$shared" -name tagcomp.pc)")"
+              g++ -std=c++17 tests/consumer/main.cpp -o consumer-pc-$shared $(pkg-config --cflags --libs tagcomp)
+              LD_LIBRARY_PATH="$(pkg-config --variable=libdir tagcomp)" ./consumer-pc-$shared tests/data/sample.m4a | grep -Fx 'Sample title'
+          done
+
+      - name: Use the library as a part of the build
+        run: |
+          cmake -S tests/consumer -B consumer-part -DTAGCOMP_SOURCE="$PWD"
+          cmake --build consumer-part
+          consumer-part/consumer tests/data/sample.m4a | grep -Fx 'Sample title'
+
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build for every ABI
+        run: |
+          mkdir commands
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              cmake -S . -B build-$abi -DCMAKE_BUILD_TYPE=Release -DTAGCOMP_WARNINGS_AS_ERRORS=ON -DANDROID_ABI=$abi \
+                  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=android-21
+              cmake --build build-$abi
+              mkdir commands/$abi
+              cp build-$abi/tools/tagcomp build-$abi/tests/tagcomp-tests commands/$abi/
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: commands
+
+  command:
+    name: The command for Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTAGCOMP_BUILD_TESTS=OFF -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x86_64
+          path: build/tools/tagcomp
+
+  fuzz:
+    name: Fuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DTAGCOMP_BUILD_FUZZER=ON \
+              -DTAGCOMP_BUILD_TESTS=OFF -DTAGCOMP_BUILD_TOOLS=OFF
+          cmake --build build
+
+      - name: Look for bytes the library cannot stand
+        run: |
+          mkdir corpus
+          build/fuzz/tagcomp-fuzzer -fork=4 -max_total_time=180 -timeout=10 -rss_limit_mb=2048 corpus tests/data
+
+      - name: Keep what it has found
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: found
+          path: |
+            crash-*
+            leak-*
+            oom-*
+            timeout-*
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [test, install, android, command, fuzz]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Publish the source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^  VERSION \(.*\)$/\1/p' CMakeLists.txt)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "$GITHUB_REF_NAME does not name version $version" >&2; exit 1; }
+          git archive --format=tar.gz --prefix="tagcomp-$version/" --output="tagcomp-$version.tar.gz" HEAD
+          sha256sum "tagcomp-$version.tar.gz" | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "tagcomp $version" --generate-notes \
+              "tagcomp-$version.tar.gz" SHA256SUMS

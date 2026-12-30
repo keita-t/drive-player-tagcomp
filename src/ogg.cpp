@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "formatreader.h"
+#include "vorbiscomment.h"
+
+namespace tagcomp {
+
+namespace {
+
+// The capture pattern, the version, flags, the granule position, the serial number of the stream, the number of the page, a
+// checksum and the number of segments.
+constexpr std::size_t PAGE_HEADER_SIZE = 27;
+constexpr std::size_t CHECKSUM_OFFSET = 22;
+
+// Pages looked at from the start; the headers of a file take a handful.
+constexpr int MAX_HEAD_PAGES = 64;
+
+// How much of the end of a file is searched for its last pages. That is more than the largest page, so the last one is
+// always whole in it.
+constexpr std::uint64_t TAIL_SIZE = 96 * 1024;
+
+// How much of the tail is run through a checksum in all. The pages in it need its size once; what goes beyond that are bytes
+// which only look like pages, and a file can be made of those.
+constexpr std::size_t MAX_CHECKED_SIZE = 32 * TAIL_SIZE;
+
+/// A page without its body.
+struct Page {
+  bool continued = false;    ///< its first packet began on an earlier page
+  bool beginsStream = false;
+  std::int64_t granule = -1; ///< the position of the stream at the end of the page, in units of its codec
+  std::uint32_t serial = 0;
+  Bytes lacing;              ///< the sizes of the segments, which make the packets
+
+  std::size_t headerSize() const { return PAGE_HEADER_SIZE + lacing.size(); }
+
+  std::size_t bodySize() const
+  {
+    std::size_t size = 0;
+    for(const std::uint8_t segment : lacing)
+      size += segment;
+    return size;
+  }
+};
+
+bool startsPage(ByteView bytes)
+{
+  return bytes.has(0, PAGE_HEADER_SIZE) && bytes.contains("OggS") && bytes[4] == 0;
+}
+
+/// The page with the header \p header, which startsPage() is true for, and the segments \p lacing.
+Page parsePage(ByteView header, ByteView lacing)
+{
+  Page page;
+  page.continued = header[5] & 0x01;
+  page.beginsStream = header[5] & 0x02;
+  page.granule = static_cast<std::int64_t>(header.le64(6));
+  page.serial = header.le32(14);
+  page.lacing.assign(lacing.begin(), lacing.end());
+  return page;
+}
+
+/// CRC-32 with the polynomial 0x04C11DB7 and without reflection, over a page whose checksum is taken as zero.
+std::uint32_t checksumOf(ByteView page)
+{
+  static const std::array<std::uint32_t, 256> table = [] {
+    std::array<std::uint32_t, 256> values {};
+    for(std::uint32_t i = 0; i < values.size(); ++i) {
+      std::uint32_t value = i << 24;
+      for(int bit = 0; bit < 8; ++bit)
+        value = value & 0x80000000 ? value << 1 ^ 0x04C11DB7 : value << 1;
+      values[i] = value;
+    }
+    return values;
+  }();
+  std::uint32_t sum = 0;
+  for(std::size_t i = 0; i < page.size(); ++i) {
+    const bool own = i >= CHECKSUM_OFFSET && i < CHECKSUM_OFFSET + 4;
+    sum = sum << 8 ^ table[(sum >> 24 ^ (own ? 0U : page[i])) & 0xFF];
+  }
+  return sum;
+}
+
+/// What the first packet of a stream says about it: where its Vorbis comment is in the second one, and how its granule
+/// positions count time.
+struct Codec {
+  bool isVideo = false;
+  /// Where the comment starts in the packet, or nothing if that is not a comment header.
+  std::function<std::optional<std::size_t>(ByteView packet)> commentOffset;
+  /// The length in milliseconds of a stream that ends at a granule position.
+  std::function<double(std::int64_t granule)> milliseconds;
+};
+
+/// A comment header that starts with \p prefix.
+std::function<std::optional<std::size_t>(ByteView)> after(std::string_view prefix)
+{
+  return [prefix](ByteView packet) { return packet.contains(prefix) ? std::optional<std::size_t>(prefix.size()) : std::nullopt; };
+}
+
+/// Audio whose granule positions count samples, \p preSkip of which are not played.
+std::function<double(std::int64_t)> samples(double sampleRate, std::int64_t preSkip = 0)
+{
+  return [=](std::int64_t granule) { return sampleRate > 0 ? static_cast<double>(granule - preSkip) * 1000.0 / sampleRate : 0; };
+}
+
+std::optional<Codec> identify(ByteView packet)
+{
+  using namespace std::literals;
+  if(packet.contains("\x80theora"sv) && packet.has(0, 42)) {
+    // A granule position is the number of the last keyframe, shifted, and the number of frames since. Before version 3.2.1
+    // the frames were counted from zero.
+    const double rate = packet.be32(22);
+    const double base = packet.be32(26);
+    const int shift = (packet[40] & 0x03) << 3 | packet[41] >> 5;
+    const int first = packet.be(7, 3) < 0x030201 ? 1 : 0;
+    return Codec {true, after("\x81theora"sv), [=](std::int64_t granule) {
+      const std::int64_t frames = (granule >> shift) + (granule & ((std::int64_t {1} << shift) - 1)) + first;
+      return rate > 0 && base > 0 ? static_cast<double>(frames) * 1000.0 * base / rate : 0;
+    }};
+  }
+  if(packet.contains("\x01vorbis"sv) && packet.has(0, 16))
+    return Codec {false, after("\x03vorbis"sv), samples(packet.le32(12))};
+  if(packet.contains("OpusHead"sv) && packet.has(0, 12))
+    return Codec {false, after("OpusTags"sv), samples(48000, packet.le16(10))};
+  if(packet.contains("\x7F" "FLAC"sv) && packet.has(0, 30)) {
+    // The second packet is a metadata block: a type, of which 4 is a Vorbis comment, and a size.
+    const auto comment = [](ByteView block) { return (block[0] & 0x7F) == 4 ? std::optional<std::size_t>(4) : std::nullopt; };
+    return Codec {false, comment, samples(static_cast<double>(packet.be(27, 3) >> 4))};
+  }
+  if(packet.contains("Speex   "sv) && packet.has(0, 40))
+    return Codec {false, after(""sv), samples(packet.le32(36))};
+  // Ogg Media, by the filters that brought any codec of Windows into Ogg: a type, the kind of the stream in 8 bytes, its codec, the
+  // size of this header, the time per unit in units of 100 ns and the samples per unit.
+  if(packet.has(0, 33) && (packet.contains("\x01video"sv) || packet.contains("\x01" "audio"sv))) {
+    const bool isVideo = packet.contains("\x01video"sv);
+    const auto time = static_cast<double>(packet.le64(17));
+    const auto perUnit = static_cast<double>(packet.le64(25));
+    // The granule position of video is the number of the last picture, counted from zero, and that is shown for a unit as well.
+    const int last = isVideo ? 1 : 0;
+    return Codec {isVideo, after("\x03vorbis"sv), [=](std::int64_t granule) {
+      return perUnit > 0 ? static_cast<double>(granule + last) * time / perUnit / 10000.0 : 0;
+    }};
+  }
+  return std::nullopt;
+}
+
+/// The first two packets of a stream, put together from the segments of its pages.
+class Stream {
+public:
+  std::optional<Codec> codec;
+  std::optional<Bytes> comment;
+
+  /// Whether nothing more of the stream is needed.
+  bool isDone() const { return done_; }
+
+  /// Takes the segments of \p page from its body \p body. Of a packet larger than \p maxPacketSize only the start is kept, which
+  /// has all text of a comment with a large picture, as most writers put that last.
+  void take(const Page &page, ByteView body, std::size_t maxPacketSize)
+  {
+    // The rest of a packet whose beginning was not seen is no packet, and one that is not continued has been cut off.
+    bool skipping = page.continued && !unfinished_;
+    if(!page.continued)
+      packet_.clear();
+    std::size_t position = 0;
+    for(const std::uint8_t segment : page.lacing) {
+      if(!skipping) {
+        const ByteView bytes = body.sub(position, std::min<std::size_t>(segment, maxPacketSize - packet_.size()));
+        packet_.insert(packet_.end(), bytes.begin(), bytes.end());
+      }
+      position += segment;
+      // A segment of less than 255 bytes ends its packet.
+      if(segment < 255) {
+        if(!skipping)
+          finishPacket();
+        packet_.clear();
+        skipping = false;
+        if(done_)
+          return;
+      }
+    }
+    unfinished_ = !page.lacing.empty() && page.lacing.back() == 255;
+  }
+
+private:
+  void finishPacket()
+  {
+    if(!codec) {
+      codec = identify(packet_);
+      done_ = !codec;
+      return;
+    }
+    comment = std::move(packet_);
+    done_ = true;
+  }
+
+  Bytes packet_;
+  bool unfinished_ = false;
+  bool done_ = false;
+};
+
+/// Ogg, with video of Theora or Ogg Media and the audio codecs that go with it.
+///
+/// The pages of several streams alternate in a file. Every stream begins with a packet that names its codec and one with a
+/// Vorbis comment, and the first pages of all streams come before anything else. How long a stream is, is said by the position
+/// on its last page, at the end of the file.
+class OggReader final : public FormatReader {
+public:
+  OggReader(Reader &in, std::size_t maxPacketSize) : FormatReader(in), maxPacketSize_(maxPacketSize) {}
+
+  bool read() override
+  {
+    if(!readHead())
+      return false;
+    // A muxer that tags one stream tags the video, so its comment comes first.
+    std::stable_sort(order_.begin(), order_.end(), [this](std::uint32_t a, std::uint32_t b) { return isVideo(a) && !isVideo(b); });
+    int index = 0;
+    for(const std::uint32_t serial : order_) {
+      const Stream &stream = streams_.at(serial);
+      const auto offset = stream.comment ? stream.codec->commentOffset(*stream.comment) : std::nullopt;
+      if(!offset)
+        continue;
+      TagBlock block(tags_, TagForm::VorbisComment, index++);
+      readVorbisComment(ByteView(*stream.comment).sub(*offset), block, pictures_);
+    }
+    readLength();
+    return true;
+  }
+
+private:
+  bool isVideo(std::uint32_t serial) const
+  {
+    const auto &codec = streams_.at(serial).codec;
+    return codec && codec->isVideo;
+  }
+
+  /// Reads the pages at the start, until every stream has given its comment.
+  bool readHead()
+  {
+    std::uint64_t position = 0;
+    bool allBegun = false;
+    for(int i = 0; i < MAX_HEAD_PAGES; ++i) {
+      const auto header = in_.read(position, PAGE_HEADER_SIZE);
+      if(!header || !startsPage(*header))
+        break;
+      const auto lacing = in_.read(position + PAGE_HEADER_SIZE, header->back());
+      if(!lacing)
+        break;
+      const Page page = parsePage(*header, *lacing);
+      if(!page.beginsStream)
+        allBegun = true;
+      else if(!allBegun && streams_.emplace(page.serial, Stream()).second)
+        order_.push_back(page.serial);
+      const auto stream = streams_.find(page.serial);
+      if(stream != streams_.end() && !stream->second.isDone()) {
+        const auto body = in_.read(position + page.headerSize(), page.bodySize());
+        if(!body)
+          break;
+        stream->second.take(page, *body, maxPacketSize_);
+      }
+      position += page.headerSize() + page.bodySize();
+      if(allBegun && std::all_of(streams_.begin(), streams_.end(), [](const auto &entry) { return entry.second.isDone(); }))
+        break;
+    }
+    return !streams_.empty();
+  }
+
+  /// Finds the last page of each stream and takes the length of the longest.
+  void readLength()
+  {
+    const std::uint64_t start = in_.size() - std::min(in_.size(), TAIL_SIZE);
+    const auto bytes = in_.read(start, static_cast<std::size_t>(in_.size() - start));
+    if(!bytes)
+      return;
+    const ByteView tail(*bytes);
+    std::map<std::uint32_t, std::int64_t> granules;
+    std::size_t checked = 0;
+    for(std::size_t position = 0; tail.has(position, PAGE_HEADER_SIZE);) {
+      // The tail can start anywhere in a page, and the pattern of a page can occur in the media, so a page only counts if
+      // its checksum is right.
+      const ByteView rest = tail.sub(position);
+      if(!startsPage(rest) || !rest.has(PAGE_HEADER_SIZE, rest[PAGE_HEADER_SIZE - 1])) {
+        ++position;
+        continue;
+      }
+      const Page page = parsePage(rest, rest.sub(PAGE_HEADER_SIZE, rest[PAGE_HEADER_SIZE - 1]));
+      const std::size_t size = page.headerSize() + page.bodySize();
+      if(!rest.has(0, size)) {
+        ++position;
+        continue;
+      }
+      checked += size;
+      if(checked > MAX_CHECKED_SIZE)
+        return;
+      if(checksumOf(rest.sub(0, size)) != rest.le32(CHECKSUM_OFFSET)) {
+        ++position;
+        continue;
+      }
+      // A stream that did not begin at the start belongs to another file chained to this one. The positions of its pages do
+      // not include what came before, so no page tells the length of the whole.
+      if(streams_.count(page.serial) == 0)
+        return;
+      if(page.granule >= 0)
+        granules[page.serial] = page.granule;
+      position += size;
+    }
+    double longest = 0;
+    for(const auto &[serial, granule] : granules) {
+      if(const auto &codec = streams_.at(serial).codec)
+        longest = std::max(longest, codec->milliseconds(granule));
+    }
+    setDuration(longest);
+  }
+
+  const std::size_t maxPacketSize_;
+  std::map<std::uint32_t, Stream> streams_;
+  // The streams in the order they begin.
+  std::vector<std::uint32_t> order_;
+};
+
+}  // namespace
+
+std::unique_ptr<FormatReader> makeOggReader(Reader &in)
+{
+  return std::make_unique<OggReader>(in, in.maxTextSize());
+}
+
+}  // namespace tagcomp

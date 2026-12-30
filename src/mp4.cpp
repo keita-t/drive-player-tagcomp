@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "formatreader.h"
+#include "id3v2.h"
+#include "text.h"
+
+namespace tagcomp {
+
+namespace {
+
+/// The type of a box as a number, from the four characters it is known by.
+constexpr std::uint32_t type(const char (&text)[5])
+{
+  std::uint32_t value = 0;
+  for(std::size_t i = 0; i < 4; ++i)
+    value = value << 8 | static_cast<unsigned char>(text[i]);
+  return value;
+}
+
+// Boxes looked at in one list; a file's lists hold a few dozen at most.
+constexpr std::size_t MAX_BOXES = 64;
+// Items looked at in an item list. Some taggers write a hundred.
+constexpr std::size_t MAX_ITEMS = 256;
+
+/// A box in the file. One that says it is larger than what it is in, as in a file that was cut short, ends with that.
+struct Box {
+  std::uint32_t type = 0;
+  std::uint64_t dataStart = 0;
+  std::uint64_t end = 0;
+
+  std::uint64_t dataSize() const { return end - dataStart; }
+};
+
+/// A box inside one that was read whole.
+struct Child {
+  std::uint32_t type = 0;
+  ByteView data;
+};
+
+std::vector<Child> childrenOf(ByteView data)
+{
+  std::vector<Child> children;
+  while(data.has(0, 8) && children.size() < MAX_BOXES) {
+    const std::uint32_t size = data.be32(0);
+    if(size < 8 || size > data.size())
+      break;
+    children.push_back({data.be32(4), data.sub(8, size - 8)});
+    data = data.sub(size);
+  }
+  return children;
+}
+
+struct CodedBox {
+  std::uint32_t type;
+  std::string_view name;
+  int preference = 0;
+};
+
+// The names of the items iTunes defines and of QuickTime's user data, which share the ones that start with the
+// copyright sign.
+constexpr CodedBox TEXTS[] = {
+  {type("\251nam"), "TITLE"},
+  {type("\251ART"), "ARTIST"},
+  {type("\251aut"), "ARTIST", 1},
+  {type("\251alb"), "ALBUM"},
+  {type("aART"), "ALBUMARTIST"},
+  {type("\251gen"), "GENRE"},
+  {type("\251day"), "DATE"},
+  {type("\251wrt"), "COMPOSER"},
+  {type("\251com"), "COMPOSER", 1},
+  {type("\251cmt"), "COMMENT"},
+  {type("\251cpy"), "COPYRIGHT"},
+  {type("cprt"), "COPYRIGHT", 1},
+  {type("desc"), "DESCRIPTION"},
+  {type("\251des"), "DESCRIPTION", 1},
+  {type("ldes"), "DESCRIPTION", 2},
+  {type("\251lyr"), "LYRICS"},
+  {type("\251grp"), "GROUPING"},
+  {type("\251too"), "ENCODING"},
+  {type("\251swr"), "ENCODING", 1},
+  {type("\251enc"), "ENCODEDBY"},
+  {type("\251con"), "CONDUCTOR"},
+  {type("\251pub"), "LABEL"},
+  {type("tmpo"), "BPM"},
+  {type("cpil"), "COMPILATION"},
+  {type("sonm"), "TITLESORT"},
+  {type("soar"), "ARTISTSORT"},
+  {type("soal"), "ALBUMSORT"},
+  {type("soaa"), "ALBUMARTISTSORT"},
+  {type("soco"), "COMPOSERSORT"},
+};
+
+constexpr CodedBox ASSETS[] = {
+  {type("titl"), "TITLE"},
+  {type("perf"), "ARTIST"},
+  {type("auth"), "ARTIST", 1},
+  {type("albm"), "ALBUM"},
+  {type("gnre"), "GENRE"},
+  {type("yrrc"), "DATE"},
+  {type("dscp"), "DESCRIPTION"},
+  {type("cprt"), "COPYRIGHT"},
+};
+
+template <std::size_t N>
+const CodedBox *findBox(const CodedBox (&table)[N], std::uint32_t type)
+{
+  const auto found = std::find_if(std::begin(table), std::end(table), [type](const CodedBox &entry) { return entry.type == type; });
+  return found == std::end(table) ? nullptr : found;
+}
+
+/// The four characters of \p type.
+std::string nativeName(std::uint32_t type)
+{
+  const std::uint8_t bytes[] = {static_cast<std::uint8_t>(type >> 24), static_cast<std::uint8_t>(type >> 16),
+                                static_cast<std::uint8_t>(type >> 8), static_cast<std::uint8_t>(type)};
+  return fromLatin1(ByteView(bytes, 4));
+}
+
+/// The three letters of an ISO 639-2/T code, which are packed into 5 bits each, or an empty string for "und" and for
+/// what is no such code.
+std::string languageOf(std::uint16_t packed)
+{
+  std::string code;
+  for(const int shift : {10, 5, 0}) {
+    const int letter = packed >> shift & 0x1F;
+    if(letter < 1 || letter > 26)
+      return {};
+    code += static_cast<char>('a' + letter - 1);
+  }
+  return code == "und" ? std::string() : code;
+}
+
+/// Decodes a user data string, whose language code says what its encoding is: Unicode for an ISO 639-2/T code, which is
+/// 0x400 or more, and the script of the language on a classic Mac for a smaller one or for 0x7FFF, an unspecified language.
+///
+/// Writers do not keep to that. A byte-order mark starts UTF-16 under either kind of code, and many leave the default
+/// code 0, English, over text in UTF-8. The rest is Mac Roman for the languages written in it. Text in any other script of the Mac is left
+/// out, because no text is better than misread text.
+std::string userText(ByteView bytes, std::uint16_t language)
+{
+  if(bytes.be16(0) == 0xFEFF)
+    return fromUtf16Be(bytes.sub(2));
+  bytes = untilNul(bytes);
+  if(isUtf8(bytes))
+    return std::string(bytes.chars());
+  constexpr std::uint16_t UNSPECIFIED = 0x7FFF;
+  // English, French, German, Italian, Dutch, Swedish, Spanish, Danish, Portuguese and Norwegian are 0 to 9, Finnish is 13.
+  return language <= 9 || language == 13 || language == UNSPECIFIED ? fromMacRoman(bytes) : std::string();
+}
+
+/// MP4, QuickTime and 3GPP.
+///
+/// A file is a list of boxes, one of which holds the media and is skipped, and one, the movie box, everything that is read
+/// here. The boxes of the tracks, most of the movie box of a long video, are skipped as well.
+///
+/// Writers keep tags in five forms, which are read in this order of precedence:
+///   1. an iTunes item list, by taggers and iTunes: a \c meta box with an \c ilst box in the user data
+///   2. QuickTime metadata, by Apple's devices: the same, with a \c keys box that names the items
+///   3. QuickTime user data, by QuickTime 7 and FFmpeg: strings directly in the user data
+///   4. 3GPP asset information, by phones: boxes directly in the user data
+///   5. an ID3v2 tag in an \c ID32 box
+class Mp4Reader final : public FormatReader {
+public:
+  using FormatReader::FormatReader;
+
+  bool read() override
+  {
+    // The walk ends at the movie box: what follows it can be thousands of fragments.
+    std::optional<Box> movie;
+    std::uint64_t position = 0;
+    for(std::size_t i = 0; i < MAX_BOXES && !movie; ++i) {
+      const auto box = boxAt(position, in_.size());
+      if(!box)
+        return false;
+      if(box->type == type("moov"))
+        movie = box;
+      position = box->end;
+    }
+    if(!movie)
+      return false;
+    const auto children = boxesIn(movie->dataStart, movie->end);
+    if(const Box *userData = find(children, type("udta")))
+      readUserData(*userData);
+    if(const Box *metadata = find(children, type("meta")))
+      readMetadata(*metadata);
+    readMovieHeader(find(children, type("mvhd")));
+    if(!duration())
+      readFragmentedLength(find(children, type("mvex")), movie->end);
+    return true;
+  }
+
+  std::optional<Picture> nextPicture() override
+  {
+    // Where the images are is only looked up now: a file can have several, each with a header behind the one before.
+    for(const Box &item : std::exchange(covers_, {}))
+      readCovers(item);
+    return FormatReader::nextPicture();
+  }
+
+private:
+  enum Block { ItunesItemsBlock, QuickTimeMetadataBlock, UserDataBlock, AssetsBlock, Id3Block };
+
+  /// The box at \p position in something that ends at \p end, or nothing if there is none.
+  std::optional<Box> boxAt(std::uint64_t position, std::uint64_t end)
+  {
+    if(position >= end || end - position < 8)
+      return std::nullopt;
+    const auto header = in_.read(position, 8);
+    if(!header)
+      return std::nullopt;
+    std::uint64_t headerSize = 8;
+    std::uint64_t size = ByteView(*header).be32(0);
+    if(size == 1) {
+      // The size of a box larger than 4 GiB follows the type.
+      const auto longSize = in_.read(position + 8, 8);
+      if(!longSize)
+        return std::nullopt;
+      headerSize = 16;
+      size = ByteView(*longSize).be64(0);
+    }
+    else if(size == 0) {
+      // The last box, up to the end of what it is in.
+      size = end - position;
+    }
+    if(size < headerSize || end - position < headerSize)
+      return std::nullopt;
+    return Box {ByteView(*header).be32(4), position + headerSize, std::min(saturatingAdd(position, size), end)};
+  }
+
+  /// The boxes from \p start to \p end, no more than \p count. The walk stops where no box is and after one that reaches \p end.
+  std::vector<Box> boxesIn(std::uint64_t start, std::uint64_t end, std::size_t count = MAX_BOXES)
+  {
+    std::vector<Box> boxes;
+    std::uint64_t position = start;
+    while(boxes.size() < count) {
+      const auto box = boxAt(position, end);
+      if(!box)
+        break;
+      boxes.push_back(*box);
+      position = box->end;
+    }
+    return boxes;
+  }
+
+  static const Box *find(const std::vector<Box> &boxes, std::uint32_t type)
+  {
+    const auto found = std::find_if(boxes.begin(), boxes.end(), [type](const Box &box) { return box.type == type; });
+    return found == boxes.end() ? nullptr : &*found;
+  }
+
+  std::optional<Bytes> dataOf(const Box &box) { return in_.readText(box.dataStart, box.dataSize()); }
+
+  void readUserData(const Box &userData)
+  {
+    for(const Box &box : boxesIn(userData.dataStart, userData.end)) {
+      if(box.type == type("meta")) {
+        readMetadata(box);
+        continue;
+      }
+      const CodedBox *asset = findBox(ASSETS, box.type);
+      const bool isText = box.type >> 24 == 0xA9;
+      if(!asset && !isText)
+        continue;
+      const auto data = dataOf(box);
+      if(!data)
+        continue;
+      if(isText)
+        readUserText(box.type, *data);
+      else
+        readAsset(*asset, *data);
+    }
+  }
+
+  /// A \c meta box. In the ISO format it has a version and flags before its children, in QuickTime it has not, which the
+  /// handler box that comes first tells apart.
+  void readMetadata(const Box &metadata)
+  {
+    const auto start = in_.read(metadata.dataStart, 8);
+    if(!start || metadata.dataSize() < 8)
+      return;
+    const bool isQuickTime = ByteView(*start).be32(4) == type("hdlr");
+    const auto children = boxesIn(metadata.dataStart + (isQuickTime ? 0 : 4), metadata.end);
+    if(const Box *id3 = find(children, type("ID32"))) {
+      // A version, flags and a language, and then the tag.
+      constexpr std::uint64_t FIELDS_SIZE = 6;
+      if(id3->dataSize() > FIELDS_SIZE) {
+        TagBlock block(tags_, TagForm::Id3v2, Id3Block);
+        id3v2::read(in_, id3->dataStart + FIELDS_SIZE, id3->dataSize() - FIELDS_SIZE, block, pictures_);
+      }
+    }
+    const Box *items = find(children, type("ilst"));
+    if(!items)
+      return;
+    if(const Box *keys = find(children, type("keys"))) {
+      if(const auto names = dataOf(*keys))
+        readNamedItems(*items, keyNames(*names));
+    }
+    else {
+      readItunesItems(*items);
+    }
+  }
+
+  /// The names in a \c keys box: a version and flags, a count, and for each name its size, a namespace and the name.
+  static std::vector<std::string> keyNames(ByteView data)
+  {
+    std::vector<std::string> names;
+    const std::uint32_t count = data.be32(4);
+    std::size_t position = 8;
+    while(names.size() < std::min<std::size_t>(count, MAX_ITEMS) && data.has(position, 8)) {
+      const std::size_t size = data.be32(position);
+      if(size < 8 || !data.has(position, size))
+        break;
+      names.push_back(fromUtf8(data.sub(position + 8, size - 8)));
+      position += size;
+    }
+    return names;
+  }
+
+  void readNamedItems(const Box &items, const std::vector<std::string> &names)
+  {
+    TagBlock block(tags_, TagForm::QuickTimeMetadata, QuickTimeMetadataBlock);
+    for(const Box &item : boxesIn(items.dataStart, items.end, MAX_ITEMS)) {
+      // The type of an item is the number of its name, counted from one.
+      if(item.type < 1 || item.type > names.size())
+        continue;
+      const std::string &name = names[item.type - 1];
+      const auto data = dataOf(item);
+      if(!data)
+        continue;
+      constexpr std::string_view NAMESPACE = "com.apple.quicktime.";
+      const bool isApples = name.compare(0, NAMESPACE.size(), NAMESPACE) == 0;
+      const KnownName known = freeFormName(isApples ? std::string_view(name).substr(NAMESPACE.size()) : std::string_view(name));
+      for(const Child &value : childrenOf(*data))
+        block.add(known, name, textOf(value));
+    }
+  }
+
+  void readItunesItems(const Box &items)
+  {
+    TagBlock block(tags_, TagForm::ItunesItems, ItunesItemsBlock);
+    for(const Box &item : boxesIn(items.dataStart, items.end, MAX_ITEMS)) {
+      if(item.type == type("covr")) {
+        covers_.push_back(item);
+        continue;
+      }
+      const auto data = dataOf(item);
+      if(!data)
+        continue;
+      const std::string native = nativeName(item.type);
+      if(item.type == type("----"))
+        readFreeFormItem(block, native, *data);
+      else if(item.type == type("trkn") || item.type == type("disk"))
+        readPosition(block, item.type == type("trkn") ? "TRACKNUMBER" : "DISCNUMBER", native, *data);
+      else if(item.type == type("gnre"))
+        readGenreNumber(block, native, *data);
+      else {
+        const CodedBox *text = findBox(TEXTS, item.type);
+        for(const Child &value : childrenOf(*data))
+          block.add(text ? KnownName {std::string(text->name), text->preference} : KnownName {}, native, textOf(value));
+      }
+    }
+  }
+
+  /// The value in a \c data box as text: a type, a locale and the value, which can also be a number.
+  static std::string textOf(const Child &box)
+  {
+    if(box.type != type("data") || box.data.size() <= 8)
+      return {};
+    const ByteView value = box.data.sub(8);
+    constexpr std::uint32_t UTF8 = 1;
+    constexpr std::uint32_t UTF16 = 2;
+    constexpr std::uint32_t SIGNED = 21;
+    constexpr std::uint32_t UNSIGNED = 22;
+    switch(box.data.be32(0) & 0xFFFFFF) {
+    case UTF8: return fromUtf8(value);
+    case UTF16: return fromUtf16WithMark(value);
+    case SIGNED:
+    case UNSIGNED: return value.size() <= 8 ? std::to_string(value.be(0, value.size())) : std::string();
+    default: return {};
+    }
+  }
+
+  /// Two padding bytes, the number of the track or disc and how many there are.
+  static void readPosition(TagBlock &block, std::string_view name, const std::string &native, ByteView item)
+  {
+    for(const Child &value : childrenOf(item)) {
+      const unsigned number = value.data.be16(8 + 2);
+      const unsigned total = value.data.be16(8 + 4);
+      if(value.type == type("data") && number > 0)
+        block.add(name, native, std::to_string(number) + (total > 0 ? '/' + std::to_string(total) : std::string()));
+    }
+  }
+
+  /// The number of a genre in the list of ID3v1, plus one.
+  static void readGenreNumber(TagBlock &block, const std::string &native, ByteView item)
+  {
+    for(const Child &value : childrenOf(item)) {
+      const ByteView number = value.data.sub(8);
+      if(value.type == type("data") && !number.empty() && number.size() <= 8 && number.be(0, number.size()) > 0)
+        block.add(KnownName {"GENRE", 1}, native, id3v1Genre(static_cast<std::size_t>(number.be(0, number.size()) - 1)));
+    }
+  }
+
+  /// An item whose name was chosen by its writer: the domain of that, the name and the values.
+  static void readFreeFormItem(TagBlock &block, const std::string &native, ByteView item)
+  {
+    std::string domain;
+    std::string name;
+    for(const Child &part : childrenOf(item)) {
+      // Both have a version and flags before the text.
+      if(part.type == type("mean")) {
+        domain = fromUtf8(part.data.sub(4));
+      }
+      else if(part.type == type("name")) {
+        name = fromUtf8(part.data.sub(4));
+      }
+      else {
+        KnownName known = freeFormName(name);
+        known.preference += 10;
+        block.add(known, native + ':' + domain + ':' + name, textOf(part));
+      }
+    }
+  }
+
+  /// The images of a \c covr item, each in a \c data box. Only the headers of these are read.
+  void readCovers(const Box &item)
+  {
+    for(const Box &box : boxesIn(item.dataStart, item.end)) {
+      if(box.type != type("data") || box.dataSize() <= 8)
+        continue;
+      const auto header = in_.read(box.dataStart, 8);
+      if(!header)
+        return;
+      Picture picture;
+      picture.type = PictureType::FrontCover;
+      switch(ByteView(*header).be32(0) & 0xFFFFFF) {
+      case 12: picture.mimeType = "image/gif"; break;
+      case 13: picture.mimeType = "image/jpeg"; break;
+      case 14: picture.mimeType = "image/png"; break;
+      case 27: picture.mimeType = "image/bmp"; break;
+      default: break;
+      }
+      pictures_.push_back(PictureAccess::at(std::move(picture), box.dataStart + 8, box.dataSize() - 8));
+    }
+  }
+
+  /// A user data string: a size, a language and the text. QuickTime's specification counts all of it in the size, writers, FFmpeg among
+  /// them, only the text. Some have put the \c data box of an item list there instead.
+  void readUserText(std::uint32_t boxType, ByteView data)
+  {
+    const CodedBox *text = findBox(TEXTS, boxType);
+    const KnownName known = text ? KnownName {std::string(text->name), text->preference} : KnownName {};
+    TagBlock block(tags_, TagForm::QuickTimeUserData, UserDataBlock);
+    if(data.be32(4) == type("data")) {
+      for(const Child &value : childrenOf(data))
+        block.add(known, nativeName(boxType), textOf(value));
+      return;
+    }
+    if(!data.has(0, 4))
+      return;
+    const std::size_t stated = data.be16(0);
+    const std::uint16_t language = data.be16(2);
+    if(data.has(4, stated))
+      block.add(known, nativeName(boxType), userText(data.sub(4, stated), language), language >= 0x400 ? languageOf(language) : std::string());
+    else if(stated >= 4 && data.has(0, stated))
+      block.add(known, nativeName(boxType), userText(data.sub(4, stated - 4), language), language >= 0x400 ? languageOf(language) : std::string());
+  }
+
+  /// A 3GPP asset: a version and flags, a language and a string, in UTF-16 after a byte-order mark and in UTF-8 otherwise. The
+  /// album can end with the number of the track, and the year is a number without a language.
+  void readAsset(const CodedBox &asset, ByteView data)
+  {
+    TagBlock block(tags_, TagForm::ThreeGppAssets, AssetsBlock);
+    const KnownName known {std::string(asset.name), asset.preference};
+    const std::string native = nativeName(asset.type);
+    if(asset.type == type("yrrc")) {
+      if(data.has(4, 2))
+        block.add(known, native, std::to_string(data.be16(4)));
+      return;
+    }
+    const std::string language = languageOf(data.be16(4));
+    const ByteView text = data.sub(6);
+    const bool wide = text.be16(0) == 0xFEFF || text.be16(0) == 0xFFFE;
+    block.add(known, native, wide ? fromUtf16WithMark(text) : fromUtf8(text), language);
+    if(asset.type == type("albm")) {
+      const std::size_t step = wide ? 2 : 1;
+      std::size_t end = 0;
+      while(text.has(end, step) && (text[end] != 0 || text[end + step - 1] != 0))
+        end += step;
+      if(text.has(end + step, 1) && text[end + step] > 0)
+        block.add("TRACKNUMBER", native, std::to_string(text[end + step]));
+    }
+  }
+
+  /// When the movie was made, its time scale and its length; version 1 has more room for the times.
+  void readMovieHeader(const Box *box)
+  {
+    const auto bytes = box ? dataOf(*box) : std::nullopt;
+    if(!bytes)
+      return;
+    const ByteView data(*bytes);
+    const bool isLong = data[0] == 1;
+    const std::uint64_t created = isLong ? data.be64(4) : data.be32(4);
+    timeScale_ = isLong ? data.be32(20) : data.be32(12);
+    const std::uint64_t length = isLong ? data.be64(24) : data.be32(16);
+    // Every bit set stands for a length that is not known.
+    if(timeScale_ > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX))
+      setDuration(static_cast<double>(length) * 1000.0 / timeScale_);
+    // Seconds since 1904, or zero if the writer did not say.
+    constexpr std::int64_t SECONDS_FROM_1904_TO_1970 = 2082844800;
+    if(created > 0 && created <= std::uint64_t {INT64_MAX}) {
+      TagBlock block(tags_, TagForm::Mp4MovieHeader);
+      block.add("CREATIONTIME", "mvhd", utcTime(static_cast<std::int64_t>(created) - SECONDS_FROM_1904_TO_1970));
+    }
+  }
+
+  /// The length of a file whose movie header was written before its media: the one stated for all fragments, or the sum of a
+  /// segment index, which is between the movie box, that ends at \p position, and the first fragment.
+  void readFragmentedLength(const Box *extends, std::uint64_t position)
+  {
+    if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
+      for(const Child &child : childrenOf(*data)) {
+        if(child.type == type("mehd"))
+          setDuration(static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_);
+      }
+    }
+    std::optional<Box> index;
+    for(std::size_t i = 0; i < MAX_BOXES && !duration() && !index; ++i) {
+      const auto box = boxAt(position, in_.size());
+      if(!box || box->type == type("moof") || box->type == type("mdat"))
+        return;
+      if(box->type == type("sidx"))
+        index = box;
+      position = box->end;
+    }
+    const auto bytes = index ? dataOf(*index) : std::nullopt;
+    if(!bytes)
+      return;
+    // A version and flags, the ID of the reference, the time scale, the earliest time and the first offset, a reserved number,
+    // the number of references and for each its size, its length and three more bit fields.
+    const ByteView data(*bytes);
+    const std::uint32_t scale = data.be32(8);
+    const std::size_t references = data[0] == 0 ? 20 : 28;
+    const std::size_t count = data.be16(references + 2);
+    std::uint64_t length = 0;
+    for(std::size_t i = 0; i < count; ++i)
+      length += data.be32(references + 4 + 12 * i + 4);
+    if(scale > 0)
+      setDuration(static_cast<double>(length) * 1000.0 / scale);
+  }
+
+  std::uint32_t timeScale_ = 0;
+  // The covr items of the item list, whose images have not been looked up yet.
+  std::vector<Box> covers_;
+};
+
+}  // namespace
+
+std::unique_ptr<FormatReader> makeMp4Reader(Reader &in)
+{
+  return std::make_unique<Mp4Reader>(in);
+}
+
+}  // namespace tagcomp
