@@ -9,8 +9,9 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
 - A fragmented MP4 file has no length any more. What it states can be the length of its first part, of one segment or of one track
 - A MIDI file has no length when the source fails between two tracks, and a compressed WAV file has none when it fails at the number
   of samples
-- `Options::maxTextSize` counts for unsynchronised ID3v2 tags, for MIDI files, for the names of ASF attributes and for all streams of
-  an Ogg file together as well
+- The tags of an Ogg file are found whatever the size of its pages is. A picture of 200 kB, as Mutagen writes it, could hide all of them
+- `Options::maxTextSize` counts for unsynchronised ID3v2 tags, for MIDI files and for the names of ASF attributes as well. Of an Ogg file,
+  it is how much of the beginning is read
 - The names of all tags of a file take no more than 1 MiB. A small file with one long name for thousands of values could take gigabytes
 - A string of QuickTime's user data that starts with "data" is read
 - The documentation says that `readPicture()` can ask a source for the same bytes again
