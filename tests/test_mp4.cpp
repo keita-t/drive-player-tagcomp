@@ -222,6 +222,27 @@ TEST(Mp4, AFragmentedFileHasItsLengthElsewhere)
   EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0))) + fragments + index).summary(), Summary()) << "an index behind the media is that of something else";
 }
 
+TEST(Mp4, TheHeaderOfAFragmentedFileCanBeThatOfItsFirstPart)
+{
+  const Data header = mvhd(lasting(1000, 5000));
+  const Data fragments = box("moof", zeros(8)) + mdat(100) + box("moof", zeros(8)) + mdat(100);
+  const Data goesOn = moov(header + box("mvex", box("trex", zeros(24))));
+  EXPECT_EQ(TestFile(ftyp() + goesOn + mdat(100) + fragments).summary(), Summary());
+  EXPECT_EQ(TestFile(ftyp() + mdat(100) + goesOn + fragments).summary(), Summary());
+  EXPECT_EQ(TestFile(ftyp() + goesOn + fragments).summary(), Summary().duration(5000)) << "it has no part of its own";
+  EXPECT_EQ(TestFile(ftyp() + goesOn + mdat(100) + box("free")).summary(), Summary().duration(5000)) << "no fragment follows";
+  EXPECT_EQ(TestFile(ftyp() + mdat(100) + goesOn).summary(), Summary().duration(5000));
+  EXPECT_EQ(TestFile(ftyp() + moov(header) + mdat(100)).summary(), Summary().duration(5000));
+
+  const Data stated = moov(header + box("mvex", fullBox("mehd", be32(9000)) + box("trex", zeros(24))));
+  EXPECT_EQ(TestFile(ftyp() + stated + mdat(100) + fragments).summary(), Summary().duration(9000)) << "the length with all fragments";
+
+  // The first part is behind what is read at once, and the source does not give what follows it.
+  const TestFile file(ftyp() + goesOn + mdat(200000) + fragments, {}, 1);
+  EXPECT_EQ(file.summary(), Summary());
+  EXPECT_FALSE(file.media->isComplete());
+}
+
 TEST(Mp4, AnIndexOfASegmentIsNotThatOfTheFile)
 {
   const Data start = ftyp() + moov(mvhd(lasting(1000, 0)));

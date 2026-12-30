@@ -206,6 +206,7 @@ public:
   {
     // The walk ends at the movie box: what follows it can be thousands of fragments.
     std::optional<Box> movie;
+    bool hasMedia = false;
     std::uint64_t position = 0;
     for(std::size_t i = 0; i < MAX_BOXES && !movie; ++i) {
       const auto box = boxAt(position, in_.size());
@@ -213,6 +214,7 @@ public:
         return false;
       if(box->type == type("moov"))
         movie = box;
+      hasMedia = hasMedia || box->type == type("mdat");
       position = box->end;
     }
     if(!movie)
@@ -227,9 +229,7 @@ public:
       if(child.type == type("meta"))
         readMetadata(child);
     }
-    readMovieHeader(find(children, type("mvhd")));
-    if(!duration())
-      readFragmentedLength(children, movie->end);
+    readLength(children, movie->end, hasMedia);
     return true;
   }
 
@@ -572,26 +572,75 @@ private:
     }
   }
 
-  /// When the movie was made, its time scale and its length; version 1 has more room for the times.
-  void readMovieHeader(const Box *box)
+  /// Finds the length of the file. \p boxes are those of the movie box, which ends at \p position, and \p hasMedia says whether there are
+  /// media before it.
+  void readLength(const std::vector<Box> &boxes, std::uint64_t position, bool hasMedia)
+  {
+    const double length = readMovieHeader(find(boxes, type("mvhd")));
+    // Only a movie with this box can go on in fragments.
+    const Box *extends = find(boxes, type("mvex"));
+    const double withFragments = extends ? lengthWithFragments(*extends) : 0;
+    if(withFragments > 0)
+      setDuration(withFragments);
+    else if(length <= 0)
+      readIndexes(boxes, position);
+    else if(!extends || (isLengthOfAll(position, hasMedia) && in_.isComplete()))
+      setDuration(length);
+  }
+
+  /// When the movie was made, its time scale and its length; version 1 has more room for the times. Returns the length in milliseconds,
+  /// or zero if it is not known.
+  double readMovieHeader(const Box *box)
   {
     const auto bytes = box ? dataOf(*box) : std::nullopt;
     if(!bytes)
-      return;
+      return 0;
     const ByteView data(*bytes);
     const bool isLong = data[0] == 1;
     const std::uint64_t created = isLong ? data.be64(4) : data.be32(4);
     timeScale_ = isLong ? data.be32(20) : data.be32(12);
     const std::uint64_t length = isLong ? data.be64(24) : data.be32(16);
-    // Every bit set stands for a length that is not known.
-    if(timeScale_ > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX))
-      setDuration(static_cast<double>(length) * 1000.0 / timeScale_);
     // Seconds since 1904, or zero if the writer did not say.
     constexpr std::int64_t SECONDS_FROM_1904_TO_1970 = 2082844800;
     if(created > 0 && created <= std::uint64_t {INT64_MAX}) {
       TagBlock block(tags_, TagForm::Mp4MovieHeader);
       block.add("CREATIONTIME", "mvhd", utcTime(static_cast<std::int64_t>(created) - SECONDS_FROM_1904_TO_1970));
     }
+    // Every bit set stands for a length that is not known.
+    return timeScale_ > 0 && length != (isLong ? UINT64_MAX : UINT32_MAX) ? static_cast<double>(length) * 1000.0 / timeScale_ : 0;
+  }
+
+  /// The length of the movie with all of its fragments in milliseconds, or zero if the \c mvex box \p extends does not state it.
+  double lengthWithFragments(const Box &extends)
+  {
+    const auto data = dataOf(extends);
+    if(!data || timeScale_ == 0)
+      return 0;
+    for(const Child &child : childrenOf(*data)) {
+      if(child.type == type("mehd"))
+        return static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_;
+    }
+    return 0;
+  }
+
+  /// Whether the length in the movie header is that of the whole file, when fragments can follow the movie box.
+  ///
+  /// A writer that has put all media into fragments can only mean their length. But the first part of a movie can also be like a file
+  /// without fragments, which is what FFmpeg does unless it is told otherwise, and then the header has the length of that part.
+  bool isLengthOfAll(std::uint64_t position, bool hasMedia)
+  {
+    for(std::size_t i = 0; i < MAX_BOXES; ++i) {
+      if(!in_.contains(position, 8))
+        return true;
+      const auto box = boxAt(position, in_.size());
+      if(!box)
+        return false;
+      if(box->type == type("moof"))
+        return !hasMedia;
+      hasMedia = hasMedia || box->type == type("mdat");
+      position = box->end;
+    }
+    return false;
   }
 
   /// What a segment index says of the media it covers.
@@ -660,23 +709,14 @@ private:
     return false;
   }
 
-  /// The length of a file whose movie header was written before its media: the one that the movie box, whose boxes are \p boxes, states
-  /// for all fragments, or that of the segment indexes, which are between its end, \p position, and the first fragment.
+  /// The length of a file whose movie header was written before its media, by the segment indexes. They are between the end of the
+  /// movie box, \p position, and the first fragment. \p boxes are those of the movie box.
   ///
   /// A track can have several indexes, one after the other or one for others, and each of them says when its media play. Every track
   /// needs one, because any could be the longest. Indexes can also be for the first segment only, with further ones before each of the
   /// others. They are as many as a file has segments, so its length stays open.
-  void readFragmentedLength(const std::vector<Box> &boxes, std::uint64_t position)
+  void readIndexes(const std::vector<Box> &boxes, std::uint64_t position)
   {
-    const Box *extends = find(boxes, type("mvex"));
-    if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
-      for(const Child &child : childrenOf(*data)) {
-        if(child.type == type("mehd"))
-          setDuration(static_cast<double>(child.data[0] == 1 ? child.data.be64(4) : child.data.be32(4)) * 1000.0 / timeScale_);
-      }
-    }
-    if(duration())
-      return;
     std::vector<Index> indexes;
     for(std::size_t i = 0; i < MAX_BOXES; ++i) {
       const auto box = boxAt(position, in_.size());

@@ -8,6 +8,8 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
   read, and notices when a disk is full
 - An MP4 file with an index for every segment has no length, instead of that of its first segment. All indexes before the first
   segment count, instead of the first one, and there is no length when a track has none
+- An MP4 file whose first part is not a fragment, as FFmpeg writes it with `-movflags frag_keyframe` alone, has no length, instead of
+  that of its first part
 - A MIDI file has no length when the source fails between two tracks, and a compressed WAV file has none when it fails at the number
   of samples
 - `Options::maxTextSize` counts for unsynchronised ID3v2 tags, for MIDI files, for the names of ASF attributes and for all streams of
