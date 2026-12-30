@@ -210,6 +210,48 @@ TEST(Mp4, AFragmentedFileHasItsLengthElsewhere)
   EXPECT_EQ(TestFile(ftyp() + moov(mvhd(lasting(1000, 0))) + fragments + index).summary(), Summary()) << "an index behind the media is that of something else";
 }
 
+TEST(Mp4, AnIndexOfASegmentIsNotThatOfTheFile)
+{
+  const Data start = ftyp() + moov(mvhd(lasting(1000, 0)));
+  // One second of media, and an index of it that starts so many bytes behind the index.
+  const Data fragment = box("moof", zeros(8)) + mdat(1000);
+  const auto index = [&](unsigned version, std::size_t offset, unsigned kind = 0) {
+    const int width = version == 0 ? 4 : 8;
+    return fullBox("sidx", be32(1) + be32(48000) + big(0, width) + big(offset, width) + be16(0) + be16(1) + be32(kind << 31 | fragment.size()) + be32(48000) + be32(0), version);
+  };
+  const Data randomAccess = box("mfra", zeros(100));
+  for(const unsigned version : {0U, 1U}) {
+    SCOPED_TRACE(version);
+    const Data segment = index(version, 0) + fragment;
+    EXPECT_EQ(TestFile(start + segment).summary(), Summary().duration(1000));
+    EXPECT_EQ(TestFile(start + segment + randomAccess).summary(), Summary().duration(1000));
+    EXPECT_EQ(TestFile(start + index(version, 0, 1) + fragment).summary(), Summary().duration(1000)) << "of further indexes";
+    EXPECT_EQ(TestFile(start + segment + segment).summary(), Summary());
+    EXPECT_EQ(TestFile(start + segment + segment + randomAccess).summary(), Summary());
+    EXPECT_EQ(TestFile(start + segment + box("styp", "msdh") + segment).summary(), Summary());
+    EXPECT_EQ(TestFile(start + segment + fragment).summary(), Summary());
+    // Two tracks have an index each, and the first of them skips the second.
+    const Data tracks = index(version, index(version, 0).size()) + index(version, 0) + fragment;
+    EXPECT_EQ(TestFile(start + tracks).summary(), Summary().duration(1000));
+    EXPECT_EQ(TestFile(start + tracks + tracks).summary(), Summary());
+  }
+
+  const TestFile cut((start + index(0, 0) + fragment).substr(0, start.size() + 200));
+  EXPECT_EQ(cut.summary(), Summary().duration(1000)) << "a file that is cut off keeps the length it states";
+}
+
+TEST(Mp4, WhatFollowsTheIndexHasToBeKnown)
+{
+  const Data index = fullBox("sidx", be32(1) + be32(1000) + be32(0) + be32(0) + be16(0) + be16(1) + be32(200008) + be32(5000) + be32(0));
+  const Data data = ftyp() + moov(mvhd(lasting(1000, 0)) + udta(itunes(item("\251nam", "Title")))) + index + mdat(200000) + box("mfra", zeros(100));
+  const TestFile whole(data);
+  EXPECT_EQ(whole.summary(), Summary().title("Title").duration(5000));
+  EXPECT_EQ(whole.source.reads.size(), 2U);
+  const TestFile file(data, {}, 1);
+  EXPECT_EQ(file.summary(), Summary().title("Title"));
+  EXPECT_FALSE(file.media->isComplete());
+}
+
 TEST(Mp4, TheFragmentsAreNotRead)
 {
   Data fragments;

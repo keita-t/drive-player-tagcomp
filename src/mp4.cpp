@@ -577,6 +577,9 @@ private:
 
   /// The length of a file whose movie header was written before its media: the one stated for all fragments, or the sum of a
   /// segment index, which is between the movie box, that ends at \p position, and the first fragment.
+  ///
+  /// An index can also be for the first segment only, with one more before each of the others. They are as many as a file has
+  /// segments, so its length stays open.
   void readFragmentedLength(const Box *extends, std::uint64_t position)
   {
     if(const auto data = extends ? dataOf(*extends) : std::nullopt; data && timeScale_ > 0) {
@@ -598,16 +601,27 @@ private:
     if(!bytes)
       return;
     // A version and flags, the ID of the reference, the time scale, the earliest time and the first offset, a reserved number,
-    // the number of references and for each its size, its length and three more bit fields.
+    // the number of references and for each its size below a bit for its kind, its length and three more bit fields.
     const ByteView data(*bytes);
     const std::uint32_t scale = data.be32(8);
     const std::size_t references = data[0] == 0 ? 20 : 28;
     const std::size_t count = data.be16(references + 2);
     std::uint64_t length = 0;
-    for(std::size_t i = 0; i < count; ++i)
+    // Where the media of the index end. They start at the first offset, counted from the end of the index.
+    std::uint64_t end = saturatingAdd(index->end, data[0] == 0 ? data.be32(16) : data.be64(20));
+    for(std::size_t i = 0; i < count; ++i) {
+      end = saturatingAdd(end, data.be32(references + 4 + 12 * i) & 0x7FFFFFFF);
       length += data.be32(references + 4 + 12 * i + 4);
-    if(scale > 0)
-      setDuration(static_cast<double>(length) * 1000.0 / scale);
+    }
+    if(scale == 0)
+      return;
+    // Behind all media there is nothing but the boxes for random access.
+    if(end < in_.size()) {
+      const auto next = boxAt(end, in_.size());
+      if(!next || next->type != type("mfra"))
+        return;
+    }
+    setDuration(static_cast<double>(length) * 1000.0 / scale);
   }
 
   std::uint32_t timeScale_ = 0;
