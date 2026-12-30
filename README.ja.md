@@ -89,6 +89,8 @@ HttpSource source(url);
 auto file = tagcomp::MediaFile::open(source);
 ```
 
+読み取り元は、開いたファイルより長く残しておきます。`open()` に `std::unique_ptr` で渡せば、ファイルの側が保持します。
+
 遅い読み取り元を前提に作っています。
 
 - 音声や映像のデータは読み飛ばします。

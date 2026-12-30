@@ -242,6 +242,17 @@ TEST(Mp4, TheCoverIsTheFirstImageOfItsItem)
   EXPECT_EQ(file.image(file.media->pictures()[1]), "PNG");
 }
 
+TEST(Mp4, ACoverStatesTheTypeOfItsImage)
+{
+  const std::vector<std::pair<std::uint32_t, std::string>> types {{12, "image/gif"}, {13, "image/jpeg"}, {14, "image/png"}, {27, "image/bmp"}, {0, ""}};
+  for(const auto &[code, mimeType] : types) {
+    TestFile file(::file(itunes(box("covr", data(code, "image")))));
+    ASSERT_EQ(file.media->pictures().size(), 1U);
+    EXPECT_EQ(file.media->pictures()[0].mimeType, mimeType) << code;
+    EXPECT_EQ(file.cover(), "image");
+  }
+}
+
 TEST(Mp4, NeitherTracksNorCoversAreReadUnasked)
 {
   const Data large = media(300000);

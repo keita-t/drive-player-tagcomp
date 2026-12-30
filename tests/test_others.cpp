@@ -73,6 +73,18 @@ TEST(Flv, AnObjectIsReadLikeAnArrayAndALiveStreamHasNoLength)
             Summary().title("Live").artist("Station"));
 }
 
+TEST(Flv, ValuesOfOtherTypesAreSkipped)
+{
+  const Data null = byte(5);
+  const Data undefined = byte(6);
+  const Data reference = byte(7) + be16(1);
+  const Data date = byte(0x0B) + zeros(10);
+  const Data longString = byte(0x0C) + be32(4) + "Long";
+  const TestFile file(flv::file({flv::onMetaData(flv::array({{"a", null}, {"b", undefined}, {"c", reference}, {"d", date}, {"e", flv::array({{"title", flv::string("Nested")}})},
+                                                             {"title", longString}, {"artist", flv::string("Behind them")}}))}));
+  EXPECT_EQ(file.summary(), Summary().title("Long").artist("Behind them"));
+}
+
 TEST(Flv, WhenAFileWasMadeIsNotTheDateOfTheWork)
 {
   const TestFile file(flv::file({flv::onMetaData(flv::array({{"creationdate", flv::string("Mon Aug 13 12:37:55 2007")}}))}));
@@ -202,6 +214,13 @@ TEST(Midi, TimeCanBeCountedInPictures)
   const Data track = midi::event(0, {0x90, 60, 100}) + midi::event(3000, {0x80, 60, 0}) + midi::end();
   EXPECT_EQ(TestFile(midi::file(0, {track}, 0xE728)).summary(), Summary().duration(3000)) << "25 a second with 40 ticks";
   EXPECT_EQ(TestFile(midi::file(0, {track}, 0xE364)).summary(), Summary().duration(1001)) << "29.97 a second with 100 ticks";
+}
+
+TEST(Midi, TimeThatIsNotDividedIsNoLength)
+{
+  const Data track = midi::event(0, {0x90, 60, 100}) + midi::end(960);
+  EXPECT_EQ(TestFile(midi::file(0, {track}, 0)).summary(), Summary());
+  EXPECT_EQ(TestFile(midi::file(0, {track}, 0xE700)).summary(), Summary());
 }
 
 TEST(Midi, ALargeFileIsReadWhole)

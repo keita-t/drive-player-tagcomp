@@ -109,6 +109,29 @@ TEST(Matroska, TheDurationIsScaled)
   EXPECT_EQ(TestFile(plain({lasting(30000.0, 100000)})).summary(), Summary().duration(3000));
 }
 
+TEST(Matroska, TheDurationCanHaveHalfTheSize)
+{
+  InfoOptions options;
+  options.more = element(0x4489, be32(bitsOf(12345.0F)));
+  EXPECT_EQ(TestFile(plain({info(options)})).summary(), Summary().duration(12345));
+}
+
+TEST(Matroska, NamesOfTheSpecificationAreUnderstood)
+{
+  Target album;
+  album.level = 50;
+  const TestFile file(plain({tags(tag({{"TOTAL_PARTS", "2"}, {"CATALOG_NUMBER", "ABC-1"}, {"LABEL", "Records"}}, album) +
+                                  tag({{"PART_NUMBER", "3"}, {"TOTAL_PARTS", "12"}, {"INITIAL_KEY", "Am"}, {"ENCODER_SETTINGS", "best"}, {"ENCODER", "Muxer"}}))}));
+  for(const auto &[name, value] : Values {{"DISCTOTAL", "2"}, {"CATALOGNUMBER", "ABC-1"}, {"LABEL", "Records"}, {"TRACKNUMBER", "3"}, {"TRACKTOTAL", "12"}, {"INITIALKEY", "Am"},
+                                          {"ENCODING", "best"}, {"ENCODEDBY", "Muxer"}})
+    EXPECT_EQ(file.text(name), value) << name;
+}
+
+TEST(Matroska, PaddingCanComeBeforeTheSegment)
+{
+  EXPECT_EQ(TestFile(ebmlHeader() + padding(300) + element(0x18538067, tags(tag({{"TITLE", "Title"}})))).text("TITLE"), "Title");
+}
+
 TEST(Matroska, BlankZeroAndOtherUselessValuesAreAbsent)
 {
   const TestFile file(plain({titled("  ", 0.0), tags(tag({{"ARTIST", " "}, {"PART_NUMBER", "0"}, {"DATE", "unknown"}, {"DISC", "x/2"}}, {30, {}}))}));
@@ -140,6 +163,15 @@ TEST(Matroska, TheAttachmentCalledCoverIsTheCover)
   EXPECT_EQ(file.media->cover()->fileName, "Cover.PNG");
   EXPECT_EQ(file.media->cover()->type, tagcomp::PictureType::FrontCover);
   EXPECT_EQ(file.media->pictures().size(), 3U);
+}
+
+TEST(Matroska, AnAttachmentCanHaveADescription)
+{
+  const Data attached = element(0x61A7, element(0x467E, "The back") + element(0x466E, "back.jpg") + element(0x4660, "image/jpeg") + element(0x465C, "image"));
+  TestFile file(plain({attachments(attached)}));
+  ASSERT_EQ(file.media->pictures().size(), 1U);
+  EXPECT_EQ(file.media->pictures()[0].description, "The back");
+  EXPECT_EQ(file.media->pictures()[0].fileName, "back.jpg");
 }
 
 TEST(Matroska, WithoutACoverTheFirstImageIsTaken)

@@ -65,6 +65,13 @@ inline std::uint64_t bitsOf(double value)
   return bits;
 }
 
+inline std::uint32_t bitsOf(float value)
+{
+  std::uint32_t bits;
+  std::memcpy(&bits, &value, sizeof bits);
+  return bits;
+}
+
 /// \p text, which is UTF-8, in UTF-16 without a byte-order mark.
 inline Data utf16(std::string_view text, bool bigEndian)
 {

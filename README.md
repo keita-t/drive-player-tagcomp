@@ -92,6 +92,8 @@ HttpSource source(url);
 auto file = tagcomp::MediaFile::open(source);
 ```
 
+The source has to outlive the file, unless `open()` gets it as a `std::unique_ptr`: then the file keeps it.
+
 The library is made for slow sources. It skips the media, joins small reads into ones of `Options::readSize` (64 KiB),
 never asks for the same byte twice, and looks for pictures only when you ask for them. A typical file takes one to five
 reads. A source can also give up: once `read()` has returned false, it is not asked again, `isComplete()` is false, and

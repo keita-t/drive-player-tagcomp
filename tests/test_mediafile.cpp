@@ -228,6 +228,12 @@ TEST(MediaFile, FormatsAndTagFormsHaveNames)
 {
   EXPECT_EQ(tagcomp::nameOf(tagcomp::Format::RealMedia), "RealMedia");
   EXPECT_EQ(tagcomp::nameOf(tagcomp::TagForm::ItunesItems), "iTunes item list");
+  std::set<std::string_view> names;
+  for(int i = 0; i <= static_cast<int>(tagcomp::Format::Midi); ++i)
+    EXPECT_TRUE(names.insert(tagcomp::nameOf(static_cast<tagcomp::Format>(i))).second) << i;
+  for(int i = 0; i <= static_cast<int>(tagcomp::TagForm::MidiEvents); ++i)
+    EXPECT_TRUE(names.insert(tagcomp::nameOf(static_cast<tagcomp::TagForm>(i))).second) << i;
+  EXPECT_EQ(names.count(""), 0U);
 }
 
 TEST(Tags, AreOrderedByPrecedence)
