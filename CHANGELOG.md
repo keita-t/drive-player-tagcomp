@@ -6,10 +6,13 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
 
 - The command no longer replaces a file it reads when `--cover` names it, does not empty the file for the cover when that cannot be
   read, and notices when a disk is full
-- An MP4 file with an index for every segment has no length, instead of that of its first segment
+- An MP4 file with an index for every segment has no length, instead of that of its first segment, and one with an index for every
+  track has that of the longest track, instead of that of the first
 - A MIDI file has no length when the source fails between two tracks, and a compressed WAV file has none when it fails at the number
   of samples
-- `Options::maxTextSize` counts for unsynchronised ID3v2 tags and for MIDI files as well
+- `Options::maxTextSize` counts for unsynchronised ID3v2 tags, for MIDI files, for the names of ASF attributes and for all streams of
+  an Ogg file together as well
+- The names of all tags of a file take no more than 1 MiB. A small file with one long name for thousands of values could take gigabytes
 - A string of QuickTime's user data that starts with "data" is read
 - The documentation says that `readPicture()` can ask a source for the same bytes again
 
