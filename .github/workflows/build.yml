@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 name: Build
 
 # Builds and tests the library with the compilers and on the systems it is meant for, and lets a fuzzer look for bytes it cannot stand.

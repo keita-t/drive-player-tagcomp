@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 find_package(GTest QUIET)
 if(NOT GTest_FOUND)
   if(POLICY CMP0135)

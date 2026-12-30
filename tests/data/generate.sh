@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 #
 # Writes the sample files next to this script with FFmpeg: one second of a tone and of a test pattern in each container, with the
 # tags that FFmpeg can write there. They show that the library reads what a real writer has put into a file, while the other tests

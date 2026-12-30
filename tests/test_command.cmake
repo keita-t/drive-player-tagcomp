@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 #
 # Runs the command and looks at what it does to files. CTest passes the program as COMMAND, what has to run it on another machine as
 # EMULATOR, the samples as DATA and a folder to write to as WORK.

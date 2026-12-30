@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 //
 // Files that are cut off or damaged. The fuzzer goes further; this is what every build checks.
 #include <gtest/gtest.h>

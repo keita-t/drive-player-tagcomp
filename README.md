@@ -167,5 +167,5 @@ $ tagcomp --reads tests/data/sample.m4a
 
 ## License
 
-tagcomp is licensed under the [GNU Lesser General Public License, version 2.1](LICENSE). It was written for the app
-DrivePlayer, which this repository is named after.
+tagcomp is licensed under the [Apache License, version 2.0](LICENSE). It was written for the app DrivePlayer, which this
+repository is named after.

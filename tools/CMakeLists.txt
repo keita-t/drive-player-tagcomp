@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 add_executable(tagcomp-command tagcomp.cpp)
 set_target_properties(tagcomp-command PROPERTIES OUTPUT_NAME tagcomp CXX_EXTENSIONS OFF)
 target_link_libraries(tagcomp-command PRIVATE tagcomp::tagcomp)

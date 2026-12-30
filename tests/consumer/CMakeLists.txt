@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 #
 # A program that uses the library, either installed or, with TAGCOMP_SOURCE, as a part of its own build.
 cmake_minimum_required(VERSION 3.16)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 //
 // Prints what the library reads from files. It is an example of its use as well: everything here goes through the public headers.
 #include <cstdio>

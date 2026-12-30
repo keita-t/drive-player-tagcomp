@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 
 // Files can be larger than 2 GiB on systems with 32 bits as well. This has to be said before the first header. Android has functions
 // of their own for them instead.

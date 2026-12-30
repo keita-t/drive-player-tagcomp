@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LGPL-2.1-only
+# SPDX-License-Identifier: Apache-2.0
 #
 # libFuzzer comes with Clang. To look for bytes the library cannot stand, starting from the files of the tests:
 #   cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTAGCOMP_BUILD_FUZZER=ON

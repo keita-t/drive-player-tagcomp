@@ -165,5 +165,5 @@ $ tagcomp --reads tests/data/sample.m4a
 
 ## ライセンス
 
-[GNU Lesser General Public License, version 2.1](LICENSE) です。もともとアプリ DrivePlayer のために書いたもので、リポジトリの名前はそこから
+[Apache License, version 2.0](LICENSE) です。もともとアプリ DrivePlayer のために書いたもので、リポジトリの名前はそこから
 付けています。

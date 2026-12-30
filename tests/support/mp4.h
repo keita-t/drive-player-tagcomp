@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 #ifndef TAGCOMP_TESTS_SUPPORT_MP4_H
 #define TAGCOMP_TESTS_SUPPORT_MP4_H
 

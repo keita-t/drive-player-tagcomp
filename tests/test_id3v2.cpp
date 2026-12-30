@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 //
 // ID3v2 tags have no file of their own among the formats of the library, so these are read from WAV files.
 #include <gtest/gtest.h>

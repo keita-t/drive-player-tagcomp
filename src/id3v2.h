@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 #ifndef TAGCOMP_SRC_ID3V2_H
 #define TAGCOMP_SRC_ID3V2_H
 

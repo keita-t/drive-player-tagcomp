@@ -2,6 +2,10 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
+## Unreleased
+
+- tagcomp is licensed under the Apache License 2.0 now. The versions 1.0.0 and 1.1.0 remain under the LGPL 2.1
+
 ## 1.1.0
 
 - The command no longer replaces a file it reads when `--cover` names it, does not empty the file for the cover when that cannot be

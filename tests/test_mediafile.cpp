@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-only
+// SPDX-License-Identifier: Apache-2.0
 //
 // What the interface promises, whatever the format of a file is.
 #include <gtest/gtest.h>
