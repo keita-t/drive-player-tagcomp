@@ -165,7 +165,7 @@ TEST(Id3v2, UnsynchronisationIsUndone)
 TEST(Id3v2, TextThatIsTooLargeIsAbsentHoweverItIsWritten)
 {
   tagcomp::Options limited;
-  limited.maxTextSize = 128;
+  limited.maxTagSize = 128;
   const std::string large(200, 'x');
   TagOptions unsynchronisation;
   unsynchronisation.flags = 0x80;

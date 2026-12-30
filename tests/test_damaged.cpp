@@ -30,7 +30,7 @@ tagcomp::Options small()
 {
   tagcomp::Options options;
   options.readSize = 30;
-  options.maxTextSize = 500;
+  options.maxTagSize = 500;
   return options;
 }
 
@@ -171,7 +171,7 @@ TEST(Hostile, AFileFullOfTextIsNotReadWhole)
 {
   tagcomp::Options options;
   options.readSize = 100;
-  options.maxTextSize = 1000;
+  options.maxTagSize = 1000;
   Data items;
   for(int i = 0; i < 200; ++i)
     items += mp4::item("\251cmt", std::string(900, 'x'));

@@ -275,7 +275,7 @@ TEST(Midi, ATrackWhoseHeaderTheSourceDoesNotGiveLeavesTheLengthOpen)
 TEST(Midi, TextThatIsTooLargeIsAbsent)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
+  options.maxTagSize = 128;
   const auto file = [](const Data &events) { return midi::file(0, {events + midi::end(96)}, 96); };
   EXPECT_EQ(TestFile(file(midi::meta(0, 3, std::string(200, 'x')) + midi::meta(0, 3, "Title")), options).summary(), Summary().title("Title").duration(500));
   Data many;

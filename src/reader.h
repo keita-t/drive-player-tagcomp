@@ -33,8 +33,8 @@ public:
 
   std::uint64_t size() const { return size_; }
 
-  /// Options::maxTextSize.
-  std::size_t maxTextSize() const { return maxTextSize_; }
+  /// Options::maxTagSize.
+  std::size_t maxTagSize() const { return maxTagSize_; }
 
   /// The \p length bytes at \p offset.
   std::optional<Bytes> read(std::uint64_t offset, std::size_t length) { return read(offset, length, true); }
@@ -42,7 +42,7 @@ public:
   /// Like read(), for something large that nobody will ask for again. No second copy of it is kept.
   std::optional<Bytes> readOnce(std::uint64_t offset, std::size_t length) { return read(offset, length, false); }
 
-  /// The \p length bytes at \p offset, unless they are more than Options::maxTextSize or than what is left of 16 times as much.
+  /// The \p length bytes at \p offset, unless they are more than Options::maxTagSize or than what is left of 16 times as much.
   std::optional<Bytes> readText(std::uint64_t offset, std::uint64_t length);
 
   /// Whether readText() may give \p length bytes, which count as given from then on. This is for text that is at hand already, in
@@ -62,7 +62,7 @@ private:
   Source &source_;
   const std::uint64_t size_;
   const std::size_t readSize_;
-  const std::size_t maxTextSize_;
+  const std::size_t maxTagSize_;
   // How much text may still be read.
   std::uint64_t remainingText_;
   bool failed_ = false;

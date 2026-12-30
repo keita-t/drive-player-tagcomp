@@ -290,7 +290,7 @@ TEST(Mp4, NeitherTracksNorCoversAreReadUnasked)
 TEST(Mp4, StringsThatAreTooLargeAreAbsent)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
+  options.maxTagSize = 128;
   EXPECT_EQ(TestFile(file(userText("\251nam", std::string(200, 'x')) + itunes(item("\251alb", "Album"))), options).summary(), minute().album("Album"));
 }
 
