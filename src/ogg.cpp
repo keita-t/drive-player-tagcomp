@@ -18,9 +18,10 @@ namespace {
 constexpr std::size_t PAGE_HEADER_SIZE = 27;
 constexpr std::size_t CHECKSUM_OFFSET = 22;
 
-// Pages looked at from the start. Their size has a limit as well, which comes first unless they are nearly empty: some writers put
-// 4 KiB into a page, others 64.
-constexpr int MAX_HEAD_PAGES = 1024;
+// Pages looked at from the start, and how many bytes of Options::maxTagSize allow for one more. Some writers put 4 KiB into a page and
+// others 64, so only a file of nearly empty ones has more.
+constexpr std::uint64_t MIN_HEAD_PAGES = 64;
+constexpr std::uint64_t HEAD_SIZE_PER_PAGE = 1024;
 
 // How much of the end of a file is searched for its last pages. That is more than the largest page, so the last one is
 // always whole in it.
@@ -216,8 +217,8 @@ private:
 /// Vorbis comment, and the first pages of all streams come before anything else. How long a stream is, is said by the position
 /// on its last page, at the end of the file.
 ///
-/// Nothing states the size of a comment, which can have pictures. So a part of the file from its start on is read, no larger than text
-/// may be, and what is not in it is left out.
+/// Nothing states the size of a comment, which can have pictures. So a part of the file from its start on is read, Options::maxTagSize,
+/// and what is not in it is left out.
 class OggReader final : public FormatReader {
 public:
   using FormatReader::FormatReader;
@@ -250,12 +251,14 @@ private:
     return codec && codec->isVideo;
   }
 
-  /// Reads the pages at the start, until every stream has given its comment or the limit is reached.
+  /// Reads the pages at the start, until every stream has given its comment or Options::maxTagSize is reached.
   bool readHead()
   {
-    const std::uint64_t end = std::min<std::uint64_t>(in_.size(), in_.maxTextSize());
+    const std::uint64_t end = std::min<std::uint64_t>(in_.size(), in_.maxTagSize());
+    const std::uint64_t pages = MIN_HEAD_PAGES + end / HEAD_SIZE_PER_PAGE;
     std::uint64_t position = 0;
-    for(int i = 0; i < MAX_HEAD_PAGES && (i == 0 || position < end); ++i) {
+    // The first page shows that this is an Ogg file.
+    for(std::uint64_t i = 0; i < pages && (i == 0 || position < end); ++i) {
       const auto header = in_.read(position, PAGE_HEADER_SIZE);
       if(!header || !startsPage(*header))
         break;

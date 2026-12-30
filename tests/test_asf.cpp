@@ -106,14 +106,14 @@ TEST(Asf, TheFileTellsWhenItWasMade)
 TEST(Asf, StructuresThatAreTooLargeAreAbsent)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
+  options.maxTagSize = 128;
   EXPECT_EQ(TestFile(file({contentDescription(std::string(200, 'x'), {}), extendedContentDescription({text("WM/AlbumTitle", "Album")})}), options).summary(), Summary().album("Album"));
 }
 
 TEST(Asf, NamesAreTextAsWell)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
+  options.maxTagSize = 128;
   const Data large = file({headerExtension(metadataLibrary({text(std::string(100, 'x'), "Named at length"), text("WM/AlbumTitle", "Album")}))});
   EXPECT_EQ(TestFile(large).media->tags().size(), 2U);
   EXPECT_EQ(TestFile(large, options).media->tags().size(), 1U);

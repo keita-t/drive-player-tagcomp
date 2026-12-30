@@ -200,7 +200,7 @@ TEST(Matroska, ACoverThatIsTooLargeGivesWayToASmallerOne)
 TEST(Matroska, StructuresThatAreTooLargeAreAbsentAndTheRestIsRead)
 {
   tagcomp::Options options;
-  options.maxTextSize = 128;
+  options.maxTagSize = 128;
   const TestFile file(plain({titled("Kept"), tags(tag({{"ARTIST", std::string(200, 'x')}}, {30, {}}))}), options);
   EXPECT_EQ(file.summary(), Summary().title("Kept"));
 }

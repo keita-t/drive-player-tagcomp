@@ -12,12 +12,12 @@ Reader::Reader(Source &source, const Options &options) :
   source_(source),
   size_(source.size()),
   readSize_(options.readSize),
-  maxTextSize_(options.maxTextSize)
+  maxTagSize_(options.maxTagSize)
 {
   // As many texts of the largest size as a file may have, or no limit if there are more bytes in them than can be counted.
   constexpr std::uint64_t LARGEST_TEXTS = 16;
   constexpr std::uint64_t UNLIMITED = std::numeric_limits<std::uint64_t>::max();
-  const std::uint64_t largest = options.maxTextSize;
+  const std::uint64_t largest = options.maxTagSize;
   remainingText_ = largest > UNLIMITED / LARGEST_TEXTS ? UNLIMITED : largest * LARGEST_TEXTS;
 }
 
@@ -72,7 +72,7 @@ std::optional<Bytes> Reader::readText(std::uint64_t offset, std::uint64_t length
 
 bool Reader::takeText(std::uint64_t length)
 {
-  if(length > maxTextSize_ || length > remainingText_)
+  if(length > maxTagSize_ || length > remainingText_)
     return false;
   remainingText_ -= length;
   return true;

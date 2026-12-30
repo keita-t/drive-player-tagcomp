@@ -47,13 +47,15 @@ struct Options {
   /// often lie next to each other, so one larger read serves many of them.
   std::size_t readSize = 64 * 1024;
 
-  /// A structure that holds text and is larger than this is left out, and so is every further one once
-  /// a file has given 16 times as much. Otherwise a damaged or hostile file could make the library read
-  /// all of it into memory.
+  /// The most bytes that a structure with tags may have. A larger one is left out, and so is every further
+  /// one once a file has given 16 times as much. Otherwise a damaged or hostile file could make the library
+  /// read all of it into memory. Pictures do not count, because they are read by themselves.
   ///
-  /// An Ogg file does not say how large its comments are. No more than this is read of its beginning, where
-  /// they are, and what lies behind that is left out.
-  std::size_t maxTextSize = 1024 * 1024;
+  /// The tags of an Ogg file do not say how large they are, and have the pictures inside. This much of the
+  /// beginning of the file is read for them, and what does not fit is left out. The default has room for a
+  /// picture of about 780 kB, and 4 MiB for one of 3.1 MB. The reading ends with the tags, so a larger value
+  /// only costs something for files with large pictures.
+  std::size_t maxTagSize = 1024 * 1024;
 };
 
 /// A media file whose tags have been read.

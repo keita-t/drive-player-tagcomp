@@ -26,7 +26,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
   // Small reads, of which some are refused, take other ways through the library.
   tagcomp::Options options;
   options.readSize = 30;
-  options.maxTextSize = 500;
+  options.maxTagSize = 500;
   check(promises::broken(bytes, options));
   check(promises::broken(bytes, options, size % 20));
   return 0;

@@ -138,30 +138,44 @@ TEST(Ogg, ACommentCanGoOnOnAnyNumberOfPages)
 
 TEST(Ogg, WhatIsNotAtTheBeginningIsLeftOut)
 {
-  tagcomp::Options options;
-  options.maxTextSize = 200000;
+  constexpr std::uint64_t HEAD = 1024 * 1024;
   constexpr std::uint64_t REST = 65536 + 96 * 1024;  // Of the last read, and the end of the file, which has its length.
 
-  // The fields before a large one are there, and the ones behind it are not.
+  // The fields before a large picture are there, and the ones behind it are not.
   const Data packet = theoraComment({{"TITLE", "Clip"}, {"METADATA_BLOCK_PICTURE", picture(3, "image/jpeg", "", media(3500000))}, {"ARTIST", "Camera"}});
-  const TestFile large(begin(VIDEO, theoraHeader(framesPerSecond(25))) + onPages(VIDEO, packet, 255 * 255) + page(VIDEO, 1000, theoraGranule(25, 0), {MEDIA}), options);
+  TestFile large(begin(VIDEO, theoraHeader(framesPerSecond(25))) + onPages(VIDEO, packet, 255 * 255) + page(VIDEO, 1000, theoraGranule(25, 0), {MEDIA}));
   EXPECT_EQ(large.summary(), Summary().title("Clip").duration(1000));
   EXPECT_EQ(large.media->tags().size(), 1U);
-  EXPECT_LE(large.source.bytesRead(), options.maxTextSize + REST);
+  EXPECT_EQ(large.cover(), "");
+  EXPECT_LE(large.source.bytesRead(), HEAD + REST);
 
   // The comments of all streams have to be there.
   Data pages;
-  for(std::uint32_t i = 0; i < 32; ++i)
+  for(std::uint32_t i = 0; i < 40; ++i)
     pages += begin(i, vorbisHeader());
-  for(std::uint32_t i = 0; i < 32; ++i)
+  for(std::uint32_t i = 0; i < 40; ++i)
     pages += page(i, 1, 0, {vorbisComment({{"TITLE", std::string(31900, 'x')}})});
-  EXPECT_EQ(TestFile(pages).media->tags().size(), 32U);
-  const TestFile many(pages, options);
-  EXPECT_EQ(many.media->tags().size(), 6U);
-  EXPECT_LE(many.source.bytesRead(), options.maxTextSize + REST);
+  const TestFile many(pages);
+  EXPECT_EQ(many.media->tags().size(), 32U);
+  EXPECT_LE(many.source.bytesRead(), HEAD + REST);
 }
 
-TEST(Ogg, AFileIsReadHoweverLittleTextItMayHave)
+TEST(Ogg, TheBeginningThatIsReadCanBeLarger)
+{
+  const Data image = media(5000000);
+  const Data packet = opusComment({{"METADATA_BLOCK_PICTURE", picture(3, "image/jpeg", "", image)}, {"TITLE", "Title"}});
+  for(const std::size_t pageSize : {16 * 255, 255 * 255}) {
+    const Data data = begin(AUDIO, opusHeader(0)) + onPages(AUDIO, packet, pageSize) + page(AUDIO, 10000, 48000, {MEDIA});
+    tagcomp::Options options;
+    options.maxTagSize = 8 * 1024 * 1024;
+    TestFile file(data, options);
+    EXPECT_EQ(file.summary(), Summary().title("Title").duration(1000)) << pageSize;
+    EXPECT_EQ(file.cover(), image) << pageSize;
+    EXPECT_EQ(TestFile(data).summary(), Summary().duration(1000)) << pageSize;
+  }
+}
+
+TEST(Ogg, AFileIsReadHoweverLittleIsReadOfIt)
 {
   // Theora needs more bytes than Vorbis to be known. Either can come first, and either can be the longer one.
   const Data video = begin(VIDEO, theoraHeader(framesPerSecond(25)));
@@ -171,10 +185,11 @@ TEST(Ogg, AFileIsReadHoweverLittleTextItMayHave)
   const Data audioIsLonger = page(VIDEO, 2, theoraGranule(25, 0), {MEDIA}) + page(AUDIO, 2, 44100 * 2, {MEDIA});
   for(const Data &data : {video + audio + comments + videoIsLonger, video + audio + comments + audioIsLonger, audio + video + comments + videoIsLonger,
                           audio + video + comments + audioIsLonger}) {
-    EXPECT_EQ(TestFile(data).summary(), Summary().title("Clip").album("Holiday").duration(2000));
+    const Summary whole = Summary().title("Clip").album("Holiday").duration(2000);
+    EXPECT_EQ(TestFile(data).summary(), whole);
     for(std::size_t size = 0; size < 400; ++size) {
       tagcomp::Options options;
-      options.maxTextSize = size;
+      options.maxTagSize = size;
       const TestFile file(data, options);
       ASSERT_TRUE(file) << size;
       const auto duration = file.media->duration();
@@ -250,5 +265,5 @@ TEST(Ogg, AStreamThatNeverHasACommentEndsTheWalk)
     pages += page(VIDEO, i, -1, {});
   const TestFile file(pages, exactReads());
   EXPECT_EQ(file.summary(), Summary());
-  EXPECT_LT(file.source.reads.size(), 1100U);
+  EXPECT_LT(file.source.reads.size(), 250U);
 }

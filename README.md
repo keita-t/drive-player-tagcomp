@@ -107,9 +107,14 @@ Only the length can be wrong in that case.
 
 ## Files that are damaged
 
-A structure that is damaged, or larger than `Options::maxTextSize`, is left out, and the rest of the file is still read. All
-walks through a file are bounded, so one that consists of empty structures ends early. Every change is run through a
-fuzzer with the sanitizers of Clang; the tests check the same promises with cut off and altered files.
+A structure that is damaged, or has tags and is larger than `Options::maxTagSize`, is left out, and the rest of the file is
+still read. All walks through a file are bounded, so one that consists of empty structures ends early. Every change is run
+through a fuzzer with the sanitizers of Clang; the tests check the same promises with cut off and altered files.
+
+The tags of an Ogg file do not say how large they are, and have the pictures inside. There, `Options::maxTagSize` is how much of
+the beginning of the file is read, and what does not fit is left out. The default of 1 MiB has room for a picture of about
+780 kB. A larger value finds larger pictures, 4 MiB those of up to about 3.1 MB, at the price of longer reads for the files that
+have them.
 
 ## What it leaves out
 
