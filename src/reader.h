@@ -42,7 +42,7 @@ public:
   /// Like read(), for something large that nobody will ask for again. No second copy of it is kept.
   std::optional<Bytes> readOnce(std::uint64_t offset, std::size_t length) { return read(offset, length, false); }
 
-  /// The \p length bytes at \p offset if they hold no more than Options::maxTextSize.
+  /// The \p length bytes at \p offset, unless they are more than Options::maxTextSize or than what is left of 16 times as much.
   std::optional<Bytes> readText(std::uint64_t offset, std::uint64_t length);
 
   /// Whether \p length bytes at \p offset lie inside the file.
@@ -59,6 +59,8 @@ private:
   const std::uint64_t size_;
   const std::size_t readSize_;
   const std::size_t maxTextSize_;
+  // How much text may still be read.
+  std::uint64_t remainingText_;
   bool failed_ = false;
   // What was read, by offset. The ranges do not overlap.
   std::map<std::uint64_t, Bytes> held_;

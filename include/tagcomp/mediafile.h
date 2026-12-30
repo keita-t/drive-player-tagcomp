@@ -47,8 +47,9 @@ struct Options {
   /// often lie next to each other, so one larger read serves many of them.
   std::size_t readSize = 64 * 1024;
 
-  /// A structure that holds text and is larger than this is left out, so that a damaged or hostile
-  /// file cannot make the library read all of it into memory.
+  /// A structure that holds text and is larger than this is left out, and so is every further one once
+  /// a file has given 16 times as much. Otherwise a damaged or hostile file could make the library read
+  /// all of it into memory.
   std::size_t maxTextSize = 1024 * 1024;
 };
 

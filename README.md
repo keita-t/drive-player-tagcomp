@@ -61,7 +61,7 @@ A `Tag` says what a value means and where it comes from:
 | `form` | `TagForm::AsfAttributes` | The kind of tag |
 | `nativeName` | `WM/AlbumArtist` | The name the file uses |
 | `language` | `jpn` | If the file states one |
-| `precedence` | `100` | How the value ranks among others of the same name |
+| `precedence` | `100` | How the value ranks among others of the same name, the lowest number first |
 
 `Tags` can be used in two ways. Iterate over it to see everything a file says, including what the library has no name
 for. Or look a name up: a file can state its title in an iTunes item list and in QuickTime's user data, and `text()`,

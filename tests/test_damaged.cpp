@@ -132,6 +132,23 @@ TEST(Hostile, AFileFullOfTagsGivesNoMoreThanAProgramCanUse)
   }
 }
 
+TEST(Hostile, AFileFullOfTextIsNotReadWhole)
+{
+  tagcomp::Options options;
+  options.readSize = 100;
+  options.maxTextSize = 1000;
+  Data items;
+  for(int i = 0; i < 200; ++i)
+    items += mp4::item("\251cmt", std::string(900, 'x'));
+  const Data data = mp4::ftyp() + mp4::moov(mp4::udta(mp4::itunes(items)));
+  EXPECT_EQ(promises::broken(data, options), "");
+  promises::StrictSource source(data, 1000000);
+  const auto file = tagcomp::MediaFile::open(source, options);
+  ASSERT_TRUE(file);
+  EXPECT_EQ(file->tags().size(), 17U);
+  EXPECT_TRUE(file->isComplete()) << "the source is not to blame";
+}
+
 INSTANTIATE_TEST_SUITE_P(Samples, Damaged, testing::ValuesIn(NAMES), [](const auto &test) {
   std::string name = test.param;
   for(char &c : name) {

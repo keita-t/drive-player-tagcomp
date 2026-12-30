@@ -132,7 +132,9 @@ public:
   {
     if(size_ > MAX_DECODED_SIZE)
       return std::nullopt;
-    const auto bytes = read(0, static_cast<std::size_t>(size_));
+    const auto size = static_cast<std::size_t>(size_);
+    // Only the decoded bytes are read from then on.
+    const auto bytes = decoded_ ? read(0, size) : in_->readOnce(offset_, size);
     if(!bytes)
       return std::nullopt;
     return Part(*in_, resynchronised(*bytes));

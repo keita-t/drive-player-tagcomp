@@ -13,8 +13,9 @@ namespace {
 // A name of four characters and the size of the data.
 constexpr std::uint64_t CHUNK_HEADER_SIZE = 8;
 
-// Chunks looked at. The number of tracks has 16 bits.
+// Chunks looked at. The number of tracks has 16 bits. The specification asks to skip chunks of other kinds, which hardly any file has.
 constexpr int MAX_CHUNKS = 65536;
+constexpr int MAX_OTHER_CHUNKS = 64;
 
 // The events of a file are all read, because its length is only known at the end of each track. Files are a few hundred KiB at
 // most, but for some made to be as large as possible.
@@ -42,6 +43,7 @@ public:
     std::uint64_t length = 0;
     bool isWhole = true;
     bool isFirst = true;
+    int others = 0;
     for(int i = 0; i < MAX_CHUNKS; ++i) {
       const auto chunk = in_.read(position, CHUNK_HEADER_SIZE);
       if(!chunk)
@@ -58,6 +60,10 @@ public:
         }
         length = std::max(length, readTrack(*events, isFirst));
         isFirst = false;
+      }
+      else if(++others > MAX_OTHER_CHUNKS) {
+        isWhole = false;
+        break;
       }
       position += size;
     }

@@ -223,6 +223,20 @@ TEST(Midi, TimeThatIsNotDividedIsNoLength)
   EXPECT_EQ(TestFile(midi::file(0, {track}, 0xE700)).summary(), Summary());
 }
 
+TEST(Midi, OtherChunksAreSkippedButNotForever)
+{
+  const Data tracks = midi::file(1, {midi::event(0, {0x90, 60, 100}) + midi::end(960)}, 96);
+  const Data header = tracks.substr(0, 14);
+  const Data track = tracks.substr(14);
+  EXPECT_EQ(TestFile(header + midi::chunk("XFIH", "other") + track).summary(), Summary().duration(5000));
+  Data others;
+  for(int i = 0; i < 5000; ++i)
+    others += midi::chunk("XFIH", {});
+  const TestFile file(header + others + track, exactReads());
+  EXPECT_EQ(file.summary(), Summary());
+  EXPECT_LT(file.source.reads.size(), 100U);
+}
+
 TEST(Midi, ALargeFileIsReadWhole)
 {
   Data track = midi::event(0, {0x90, 60, 100});
