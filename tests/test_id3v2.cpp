@@ -3,6 +3,8 @@
 // ID3v2 tags have no file of their own among the formats of the library, so these are read from WAV files.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -86,6 +88,7 @@ TEST(Id3v2, GenresAreNames)
   const std::vector<std::pair<std::string, std::string>> genres {
     {"(17)", "Rock"}, {"17", "Rock"}, {"(17)Krautrock", "Krautrock"}, {"(17)(18)", "Rock"}, {"RX", "Remix"}, {"(CR)", "Cover"},
     {"((Parenthesised)", "(Parenthesised)"}, {"Electronic", "Electronic"}, {"(999)", ""}, {"(0)", "Blues"}, {"191", "Psybient"}, {"192", ""},
+    {"(RX)", "Remix"}, {"(Live) Rock", "(Live) Rock"}, {"(Live", "(Live"},
   };
   for(const auto &[written, name] : genres)
     EXPECT_EQ(TestFile(wavWith(tag(3, text(3, "TCON", written)))).text("GENRE"), name) << written;
@@ -138,6 +141,16 @@ TEST(Id3v2, ALinkIsNoPicture)
   EXPECT_TRUE(TestFile(wavWith(tag(2, picture(2, 3, "http://example.com/c.jpg", options)))).media->pictures().empty());
 }
 
+TEST(Id3v2, APictureWithoutAnImageIsLeftOut)
+{
+  const Data start = byte(Latin1) + "image/png" + '\0' + byte(3);
+  const Data frames = frame(3, "APIC", start + "a description without an end") + frame(3, "APIC", start + "no image" + '\0') + text(3, "TIT2", "Title");
+  TestFile file(wavWith(tag(3, frames + picture(3, 4, "back"))));
+  EXPECT_EQ(file.media->pictures().size(), 1U);
+  EXPECT_EQ(file.cover(), "back");
+  EXPECT_EQ(file.text("TITLE"), "Title");
+}
+
 TEST(Id3v2, MediaTypesAreSpelledOut)
 {
   for(const auto &[written, type] : std::vector<std::pair<std::string, std::string>> {{"image/jpg", "image/jpeg"}, {"PNG", "image/png"}, {"image/", ""}, {"", ""}}) {
@@ -160,6 +173,38 @@ TEST(Id3v2, UnsynchronisationIsUndone)
 
   TestFile single(wavWith(tag(4, frame(4, "APIC", unsynchronised(pictureContent(4, 3, image)), 0x02))));
   EXPECT_EQ(single.cover(), image);
+}
+
+TEST(Id3v2, EveryPictureOfAnUnsynchronisedTagIsRead)
+{
+  // Two zeros behind an FF, of which one belongs to the image, and an FF at the end.
+  const std::vector<Data> images {bytes({0xFF, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x01}), Data(1000, '\xFF'), "image" + byte(0xFF)};
+  Data frames;
+  for(const Data &image : images)
+    frames += picture(3, 4, image);
+  TagOptions options;
+  options.flags = 0x80;
+  TestFile file(wavWith(tag(3, unsynchronised(frames), options)));
+  const std::vector<tagcomp::Picture> pictures = file.media->pictures();
+  ASSERT_EQ(pictures.size(), images.size());
+  for(std::size_t i = 0; i < images.size(); ++i) {
+    EXPECT_EQ(pictures[i].size, images[i].size());
+    EXPECT_EQ(file.image(pictures[i]), images[i]) << i;
+    EXPECT_EQ(file.image(pictures[i]), images[i]) << "a second time";
+  }
+}
+
+TEST(Id3v2, NothingAroundAnImageThatWasDecodedIsGiven)
+{
+  const Data image = bytes({0xFF, 0x00, 0x42, 0x43});
+  TagOptions options;
+  options.flags = 0x80;
+  TestFile file(wavWith(tag(3, unsynchronised(picture(3, 3, image)) + zeros(100), options)));
+  tagcomp::Picture cover = *file.media->cover();
+  for(const std::uint64_t size : {0, 2, 20}) {
+    cover.size = size;
+    EXPECT_EQ(file.image(cover), image) << "a program that changes the size gets the same image";
+  }
 }
 
 TEST(Id3v2, TextThatIsTooLargeIsAbsentHoweverItIsWritten)
@@ -194,6 +239,56 @@ TEST(Id3v2, AnUnsynchronisedFrameThatIsTooLargeIsNotRead)
   EXPECT_LT(file.source.bytesRead(), 200000U);
 }
 
+TEST(Id3v2, AnUnsynchronisedTagThatIsTooLargeToDecodeIsNotRead)
+{
+  constexpr std::uint32_t SIZE = 65 * 1024 * 1024;
+  // The tag with zeros up to its size, which are not held in memory.
+  class LargeSource final : public tagcomp::Source {
+  public:
+    std::uint64_t size() override { return start.size() + SIZE; }
+    bool read(std::uint64_t offset, void *buffer, std::size_t length) override
+    {
+      bytesRead += length;
+      std::memset(buffer, 0, length);
+      if(offset < start.size())
+        std::memcpy(buffer, start.data() + offset, std::min<std::size_t>(length, start.size() - static_cast<std::size_t>(offset)));
+      return true;
+    }
+
+    Data start;
+    std::uint64_t bytesRead = 0;
+  };
+  const Data info = riff::info({{"INAM", "Title"}});
+  LargeSource source;
+  source.start = "RIFF" + le32(4 + info.size() + 8 + SIZE) + "WAVE" + info + "id3 " + le32(SIZE) + "ID3" + bytes({3, 0, 0x80}) + syncsafe(SIZE - 10);
+  const auto file = tagcomp::MediaFile::open(source);
+  ASSERT_TRUE(file);
+  EXPECT_EQ(file->tags().text("TITLE"), "Title");
+  EXPECT_LT(source.bytesRead, 1000000U);
+}
+
+TEST(Id3v2, AnUnsynchronisedTagTheSourceDoesNotGiveIsAbsent)
+{
+  TagOptions options;
+  options.flags = 0x80;
+  tagcomp::Options pieces;
+  pieces.readSize = 100;
+  const Data data = riff::wav(riff::fmt() + riff::info({{"INAM", "Of INFO"}}) + riff::chunk("id3 ", tag(3, text(3, "TIT2", "Of ID3v2") + text(3, "TPE1", std::string(500, 'x')), options)));
+  const std::size_t reads = TestFile(data, pieces).source.reads.size();
+  EXPECT_EQ(TestFile(data, pieces, reads).text("TITLE"), "Of ID3v2");
+  const TestFile file(data, pieces, reads - 1);
+  EXPECT_EQ(file.text("TITLE"), "Of INFO");
+  EXPECT_FALSE(file.media->isComplete());
+}
+
+TEST(Id3v2, ATagWithoutRoomForItsPartsIsNotRead)
+{
+  EXPECT_EQ(TestFile(wavWith("ID3")).summary(), expected());
+  // A footer or an extended header that the size of the tag has no room for.
+  EXPECT_EQ(TestFile(wavWith("ID3" + bytes({4, 0, 0x10}) + syncsafe(0))).summary(), expected());
+  EXPECT_EQ(TestFile(wavWith("ID3" + bytes({3, 0, 0x40}) + syncsafe(3) + zeros(3))).summary(), expected());
+}
+
 TEST(Id3v2, AnExtendedHeaderIsSkipped)
 {
   TagOptions options;
@@ -214,6 +309,16 @@ TEST(Id3v2, CompressedAndEncryptedFramesAreLeftOut)
 {
   const TestFile file(wavWith(tag(3, frame(3, "TIT2", be32(9) + byte(Utf8) + "zipped", 0x80) + frame(3, "TALB", bytes({1, Utf8}) + "secret", 0x40) + text(3, "TPE1", "Plain"))));
   EXPECT_EQ(file.summary(), expected().artist("Plain"));
+  const TestFile newer(wavWith(tag(4, frame(4, "TIT2", byte(Utf8) + "zipped", 0x08) + frame(4, "TALB", byte(Utf8) + "secret", 0x04) + text(4, "TPE1", "Plain"))));
+  EXPECT_EQ(newer.summary(), expected().artist("Plain"));
+}
+
+TEST(Id3v2, AFrameWithoutAllOfItsPartsIsLeftOut)
+{
+  const Data frames = frame(4, "TIT2", {}, 0x01) + frame(4, "COMM", byte(Utf8) + "eng" + "only one string") + frame(4, "TXXX", byte(Utf8) + "MOOD") + text(4, "TPE1", "Artist");
+  const TestFile file(wavWith(tag(4, frames)));
+  EXPECT_EQ(file.summary(), expected().artist("Artist"));
+  EXPECT_EQ(file.media->tags().size(), 1U);
 }
 
 TEST(Id3v2, AFrameThatDoesNotFitEndsTheFrames)
@@ -221,6 +326,9 @@ TEST(Id3v2, AFrameThatDoesNotFitEndsTheFrames)
   Data tooLong = frame(3, "TALB", "x");
   tooLong[7] = 0x7F;
   EXPECT_EQ(TestFile(wavWith(tag(3, text(3, "TIT2", "Kept") + tooLong))).summary(), expected().title("Kept"));
+  Data invalid = text(4, "TALB", "Album");
+  invalid[7] = static_cast<char>(0x80);
+  EXPECT_EQ(TestFile(wavWith(tag(4, text(4, "TIT2", "Kept") + invalid + text(4, "TPE1", "Behind")))).summary(), expected().title("Kept")) << "a byte of the size has more than 7 bits";
 }
 
 TEST(Id3v2, NamesOfVersion22AreReadInVersion23)

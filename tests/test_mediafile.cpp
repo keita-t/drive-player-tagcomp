@@ -236,6 +236,8 @@ TEST(MediaFile, FormatsAndTagFormsHaveNames)
   for(int i = 0; i <= static_cast<int>(tagcomp::TagForm::MidiEvents); ++i)
     EXPECT_TRUE(names.insert(tagcomp::nameOf(static_cast<tagcomp::TagForm>(i))).second) << i;
   EXPECT_EQ(names.count(""), 0U);
+  EXPECT_EQ(tagcomp::nameOf(static_cast<tagcomp::Format>(1000)), "") << "a program can have been built for a later version";
+  EXPECT_EQ(tagcomp::nameOf(static_cast<tagcomp::TagForm>(1000)), "");
 }
 
 TEST(Tags, AreOrderedByPrecedence)
@@ -256,6 +258,7 @@ TEST(Tags, AreOrderedByPrecedence)
   add("DATE", "last summer", 0);
   add("RELEASEDATE", "on 2004-08-01", 1);
   add("", "nameless", 0);
+  add("BPM", "99999999999", 0);
   const tagcomp::Tags tags(list);
   EXPECT_EQ(tags.text("artist"), "One");
   EXPECT_EQ(tags.values("Artist"), (std::vector<std::string> {"One", "Two"}));
@@ -267,10 +270,11 @@ TEST(Tags, AreOrderedByPrecedence)
   EXPECT_TRUE(tags.values("ALBUM").empty());
   EXPECT_EQ(tags.find(""), nullptr);
   EXPECT_EQ(tags.number("ARTIST"), std::nullopt);
-  EXPECT_EQ(tags.size(), 8U);
+  EXPECT_EQ(tags.number("BPM"), std::nullopt) << "too large for a number";
+  EXPECT_EQ(tags.size(), 9U);
   EXPECT_EQ(tags[0].value, "One");
-  EXPECT_EQ(tags[6].value, "Another spelling") << "those of the same precedence stay in their order";
-  EXPECT_EQ(tags[7].value, "3/12");
+  EXPECT_EQ(tags[7].value, "Another spelling") << "those of the same precedence stay in their order";
+  EXPECT_EQ(tags[8].value, "3/12");
   EXPECT_TRUE(tagcomp::Tags().empty());
 }
 

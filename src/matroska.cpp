@@ -173,6 +173,32 @@ constexpr std::size_t MAX_TAGS_ELEMENTS = 4;
 constexpr int MAX_ATTACHMENTS = 256;
 constexpr int MAX_FIELDS_OF_ATTACHMENT = 16;
 
+// What names mean at the level of the track, and what the same ones mean at that of the album.
+constexpr CodedName TRACK_NAMES[] = {
+  {"TITLE", "TITLE"},
+  {"ARTIST", "ARTIST"},
+  {"PART_NUMBER", "TRACKNUMBER"},
+  {"TOTAL_PARTS", "TRACKTOTAL"},
+};
+constexpr CodedName ALBUM_NAMES[] = {
+  {"TITLE", "ALBUM"},
+  {"ARTIST", "ALBUMARTIST"},
+  {"PART_NUMBER", "DISCNUMBER"},
+  {"TOTAL_PARTS", "DISCTOTAL"},
+};
+
+// Those that mean the same at either level. The date a file is known by is that of its release, then the one it was recorded at.
+constexpr CodedName COMMON_NAMES[] = {
+  {"DATE_RELEASED", "RELEASEDATE"},
+  {"DATE_RECORDED", "DATE", 2},
+  {"DATE", "DATE", 4},
+  {"ALBUM", "ALBUM", 1},
+  {"ENCODER", "ENCODEDBY"},
+  {"ENCODER_SETTINGS", "ENCODING"},
+  {"CATALOG_NUMBER", "CATALOGNUMBER"},
+  {"INITIAL_KEY", "INITIALKEY"},
+};
+
 /// Matroska and WebM.
 ///
 /// A file is an EBML header and a segment, whose children can come in any order: writers put the information
@@ -358,13 +384,7 @@ private:
       bool levelStated = false;
       if(const Child *targets = find(fields, id::TARGETS)) {
         const auto conditions = childrenOf(targets->data);
-        // A tag that names a track, an edition, a chapter or an attachment describes that and not the
-        // file. Zero stands for all of them.
-        if(std::any_of(conditions.begin(), conditions.end(), [](const Child &condition) {
-             return (condition.id == id::TAG_TRACK_UID || condition.id == id::TAG_EDITION_UID ||
-                     condition.id == id::TAG_CHAPTER_UID || condition.id == id::TAG_ATTACHMENT_UID) &&
-                    condition.number() != 0;
-           }))
+        if(std::any_of(conditions.begin(), conditions.end(), namesPart))
           continue;
         if(const Child *stated = find(conditions, id::TARGET_TYPE_VALUE)) {
           level = stated->number();
@@ -373,21 +393,34 @@ private:
       }
       const std::string prefix = levelStated ? std::to_string(level) + '/' : std::string();
       for(const Child &simple : fields) {
-        if(simple.id != id::SIMPLE_TAG)
-          continue;
-        const auto parts = childrenOf(simple.data);
-        const Child *name = find(parts, id::TAG_NAME);
-        const Child *value = find(parts, id::TAG_STRING);
-        if(!name || !value)
-          continue;
-        const Child *language = find(parts, id::TAG_LANGUAGE_BCP47);
-        if(!language)
-          language = find(parts, id::TAG_LANGUAGE);
-        const std::string native = trimmed(name->text());
-        const std::string spoken = language ? trimmed(language->text()) : std::string();
-        block.add(nameFor(upperCase(native), level), prefix + native, value->text(), spoken == "und" ? std::string() : spoken);
+        if(simple.id == id::SIMPLE_TAG)
+          readSimpleTag(block, simple.data, level, prefix);
       }
     }
+  }
+
+  /// Whether the target \p condition names a track, an edition, a chapter or an attachment. A tag with one describes that and not the
+  /// file. Zero stands for all of them.
+  static bool namesPart(const Child &condition)
+  {
+    return (condition.id == id::TAG_TRACK_UID || condition.id == id::TAG_EDITION_UID || condition.id == id::TAG_CHAPTER_UID ||
+            condition.id == id::TAG_ATTACHMENT_UID) &&
+           condition.number() != 0;
+  }
+
+  static void readSimpleTag(TagBlock &block, ByteView data, std::uint64_t level, const std::string &prefix)
+  {
+    const auto parts = childrenOf(data);
+    const Child *name = find(parts, id::TAG_NAME);
+    const Child *value = find(parts, id::TAG_STRING);
+    if(!name || !value)
+      return;
+    const Child *language = find(parts, id::TAG_LANGUAGE_BCP47);
+    if(!language)
+      language = find(parts, id::TAG_LANGUAGE);
+    const std::string native = trimmed(name->text());
+    const std::string spoken = language ? trimmed(language->text()) : std::string();
+    block.add(nameFor(upperCase(native), level), prefix + native, value->text(), spoken == "und" ? std::string() : spoken);
   }
 
   // Values of TargetTypeValue.
@@ -396,40 +429,20 @@ private:
 
   /// What the tag \p name means at \p level. The specification gives the parts of an album one set of names: TITLE at the level of
   /// the album is the album's title. Writers that do not use levels, FFmpeg among them, put everything at
-  /// the level of the track, under names of their own like ALBUM. The date a file is known by is
-  /// that of its release, then the one it was recorded at.
+  /// the level of the track, under names of their own like ALBUM.
   static KnownName nameFor(const std::string &name, std::uint64_t level)
   {
     if(level != TRACK && level != ALBUM)
       return {};
-    const bool album = level == ALBUM;
-    const int inherited = album ? 1 : 0;
-    if(name == "TITLE")
-      return {album ? "ALBUM" : "TITLE"};
-    if(name == "ARTIST")
-      return {album ? "ALBUMARTIST" : "ARTIST"};
-    if(name == "PART_NUMBER")
-      return {album ? "DISCNUMBER" : "TRACKNUMBER"};
-    if(name == "TOTAL_PARTS")
-      return {album ? "DISCTOTAL" : "TRACKTOTAL"};
-    if(name == "DATE_RELEASED")
-      return {"RELEASEDATE", inherited};
-    if(name == "DATE_RECORDED")
-      return {"DATE", 2 + inherited};
-    if(name == "DATE")
-      return {"DATE", 4 + inherited};
-    if(name == "ALBUM")
-      return {"ALBUM", 1 + inherited};
-    if(name == "ENCODER")
-      return {"ENCODEDBY", inherited};
-    if(name == "ENCODER_SETTINGS")
-      return {"ENCODING", inherited};
-    if(name == "CATALOG_NUMBER")
-      return {"CATALOGNUMBER", inherited};
-    if(name == "INITIAL_KEY")
-      return {"INITIALKEY", inherited};
-    KnownName known = freeFormName(name);
-    known.preference += inherited;
+    KnownName known = level == ALBUM ? knownName(ALBUM_NAMES, name) : knownName(TRACK_NAMES, name);
+    if(!known.name.empty())
+      return known;
+    known = knownName(COMMON_NAMES, name);
+    if(known.name.empty())
+      known = freeFormName(name);
+    // What the album says of all its tracks stands behind what the track says itself.
+    if(level == ALBUM)
+      ++known.preference;
     return known;
   }
 

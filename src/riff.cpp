@@ -186,8 +186,7 @@ private:
       // The first of several fields with the same name counts.
       if(value.empty() || !seen.insert(field.name).second)
         continue;
-      const CodedName *code = findCode(INFO_FIELDS, field.name);
-      tags.add(code ? KnownName {std::string(code->name), code->preference} : KnownName {}, field.name, value);
+      tags.add(knownName(INFO_FIELDS, field.name), field.name, value);
     }
   }
 

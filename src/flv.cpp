@@ -38,8 +38,8 @@ public:
   /// The properties of an \c onMetaData call: its name and then an array or an object. Nothing if this is another call.
   std::optional<Properties> metaData()
   {
-    const auto name = value(0);
-    if(!name || name->text != "onMetaData")
+    Value name;
+    if(!value(0, &name) || name.text != "onMetaData")
       return std::nullopt;
     const std::uint8_t type = data_[position_];
     if(type != EcmaArray && type != Object)
@@ -60,56 +60,56 @@ private:
   // How deep values can be nested. The index of the keyframes is an object with arrays.
   static constexpr int MAX_DEPTH = 8;
 
-  /// Reads the value at the current position. Nothing if it is cut off, unknown or nested too deep: then it is not known either where
-  /// the next one starts.
-  std::optional<Value> value(int depth)
+  /// Goes past the value at the current position and puts it into \p found, if that is given. Returns false if it is cut off, unknown or
+  /// nested too deep: then it is not known either where the next one starts.
+  bool value(int depth, Value *found)
   {
     if(depth > MAX_DEPTH || !data_.has(position_, 1))
-      return std::nullopt;
+      return false;
     const std::uint8_t type = data_[position_++];
-    Value result;
+    const std::size_t start = position_;
     switch(type) {
     case Number:
-      if(!data_.has(position_, 8))
-        return std::nullopt;
-      result.number = doubleOf(data_.be64(position_));
-      position_ += 8;
-      return result;
+      if(!skip(8))
+        return false;
+      if(found)
+        found->number = doubleOf(data_.be64(start));
+      return true;
     case String:
     case LongString: {
       const std::size_t lengthSize = type == String ? 2 : 4;
-      const auto length = static_cast<std::size_t>(data_.be(position_, lengthSize));
-      if(!data_.has(position_, lengthSize) || !data_.has(position_ + lengthSize, length))
-        return std::nullopt;
-      result.text = fromUtf8(data_.sub(position_ + lengthSize, length));
-      position_ += lengthSize + length;
-      return result;
+      const auto length = static_cast<std::size_t>(data_.be(start, lengthSize));
+      if(!skip(lengthSize) || !skip(length))
+        return false;
+      if(found)
+        found->text = fromUtf8(data_.sub(start + lengthSize, length));
+      return true;
     }
     case Object:
-      return properties(depth + 1, nullptr) ? std::optional<Value>(result) : std::nullopt;
+      return properties(depth + 1, nullptr);
     case EcmaArray:
-      return skip(4) && properties(depth + 1, nullptr) ? std::optional<Value>(result) : std::nullopt;
+      return skip(4) && properties(depth + 1, nullptr);
     case StrictArray: {
-      const std::uint32_t count = data_.be32(position_);
       if(!skip(4))
-        return std::nullopt;
+        return false;
+      const std::uint32_t count = data_.be32(start);
       for(std::uint32_t i = 0; i < count; ++i) {
-        if(!value(depth + 1))
-          return std::nullopt;
+        if(!value(depth + 1, nullptr))
+          return false;
       }
-      return result;
+      return true;
     }
     case Null:
     case Undefined:
-      return result;
+      return true;
     case Boolean:
-      return skip(1) ? std::optional<Value>(result) : std::nullopt;
+      return skip(1);
     case Reference:
-      return skip(2) ? std::optional<Value>(result) : std::nullopt;
+      return skip(2);
     case Date:
-      return skip(10) ? std::optional<Value>(result) : std::nullopt;
+      return skip(10);
     default:
-      return std::nullopt;
+      return false;
     }
   }
 
@@ -125,11 +125,11 @@ private:
         return false;
       std::string name = found ? fromUtf8(data_.sub(position_ + 2, length)) : std::string();
       position_ += 2 + length;
-      auto read = value(depth);
-      if(!read)
+      Value read;
+      if(!value(depth, found ? &read : nullptr))
         return false;
       if(found)
-        found->emplace_back(std::move(name), std::move(*read));
+        found->emplace_back(std::move(name), std::move(read));
     }
     return false;
   }

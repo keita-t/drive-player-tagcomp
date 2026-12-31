@@ -32,7 +32,8 @@ public:
     return ranked(std::move(picture));
   }
 
-  /// \p picture with the image \p data, which is not in the file as it is.
+  /// \p picture with the image \p data, which had to be decoded and is not in the file as it is. That is all a picture may hold: what the
+  /// image was decoded with can be far larger, and a file can have many of them.
   static Picture holding(Picture picture, Bytes data)
   {
     picture.size = data.size();
@@ -126,6 +127,9 @@ std::string utcTime(std::int64_t seconds);
 
 /// The media type for what a file calls the type of an image: "image/jpeg" for "JPG" and "image/jpg".
 std::string imageType(std::string_view stated);
+
+/// The type of picture with the number \p stated, or PictureType::Other if ID3v2 defines none with it.
+PictureType pictureType(std::uint32_t stated);
 
 std::unique_ptr<FormatReader> makeAsfReader(Reader &in);
 std::unique_ptr<FormatReader> makeCafReader(Reader &in);

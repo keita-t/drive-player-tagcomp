@@ -311,6 +311,23 @@ TEST(Mp4, PaddingEndsTheWalks)
 TEST(Mp4, AFileWithoutAMovieIsNotRead)
 {
   EXPECT_FALSE(TestFile(ftyp() + mdat(500)));
+  EXPECT_FALSE(TestFile(ftyp() + be32(1) + "moov")) << "the size of a large box is missing";
+}
+
+TEST(Mp4, ACoverTheSourceDoesNotGiveIsAbsent)
+{
+  const Data data = file(itunes(item("\251nam", "Title") + cover(media(5000))));
+  const std::size_t reads = TestFile(data, exactReads()).source.reads.size();
+  // Looking a cover up takes two reads, for the box it is in and for its type.
+  for(std::size_t more = 0; more < 3; ++more) {
+    SCOPED_TRACE(more);
+    TestFile file(data, exactReads(), reads + more);
+    EXPECT_EQ(file.media->pictures().size(), more < 2 ? 0U : 1U);
+    EXPECT_EQ(file.cover(), "") << "the image takes one more";
+    EXPECT_EQ(file.text("TITLE"), "Title");
+    EXPECT_FALSE(file.media->isComplete());
+  }
+  EXPECT_EQ(TestFile(data, exactReads(), reads + 3).cover(), media(5000));
 }
 
 TEST(Mp4, AMovieThatSaysItIsLargerThanTheFileIsRead)

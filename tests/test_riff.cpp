@@ -37,6 +37,28 @@ TEST(Wave, TextIsUtf8OrLatin1)
   EXPECT_EQ(TestFile(wav(fmt() + info({{"INAM", "Caf\u00E9"}}) + data(320))).text("TITLE"), "Caf\u00E9");
 }
 
+TEST(Wave, ACharacterThatIsNotAsciiCountsWhereverItIs)
+{
+  const auto titled = [](const std::string &title) { return TestFile(riff::wav(riff::fmt() + riff::info({{"INAM", title}}))).text("TITLE"); };
+  for(std::size_t before = 0; before < 20; ++before) {
+    SCOPED_TRACE(before);
+    const std::string start(before, 'a');
+    const std::string end(20 - before, 'z');
+    EXPECT_EQ(titled(start + "\u00E9" + end), start + "\u00E9" + end);
+    EXPECT_EQ(titled(start + "\xE9" + end), start + "\u00E9" + end) << "Latin-1";
+    EXPECT_EQ(titled(start + '\0' + end), start) << "the end of the string";
+  }
+}
+
+TEST(Wave, WhiteSpaceAroundTextIsLeftOut)
+{
+  const auto titled = [](const std::string &title) { return TestFile(riff::wav(riff::fmt() + riff::info({{"INAM", title}}))); };
+  EXPECT_EQ(titled(" \t\u00A0\u2003Title\u3000of \u00E9\u2028\u3000\u00A0\r\n").text("TITLE"), "Title\u3000of \u00E9");
+  EXPECT_EQ(titled("\u3000x\u3000").text("TITLE"), "x");
+  EXPECT_EQ(titled("\u5168\u89D2").text("TITLE"), "\u5168\u89D2");
+  EXPECT_TRUE(titled(" \u3000\u00A0 ").media->tags().empty()) << "nothing else is no value";
+}
+
 TEST(Wave, AnId3TagComesBeforeInfoFieldByField)
 {
   TestFile file(wav(fmt() + data(32000) + info({{"INAM", "Info title"}, {"IART", "Info artist"}, {"IGNR", "Info genre"}}) +

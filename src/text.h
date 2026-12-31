@@ -30,6 +30,10 @@ std::string fromUtf8OrLatin1(ByteView bytes);
 /// The bytes before the first NUL.
 ByteView untilNul(ByteView bytes);
 
+/// Where the string that starts at \p start of \p bytes ends: at the first zero of \p unit bytes, 1 or 2, or where there is no room for
+/// another one.
+std::size_t endOfString(ByteView bytes, std::size_t start, std::size_t unit);
+
 bool isUtf8(ByteView bytes);
 
 /// \p text without the white space around it, that of Unicode included.
@@ -37,6 +41,9 @@ std::string trimmed(std::string_view text);
 
 /// \p text with its ASCII letters in upper case.
 std::string upperCase(std::string_view text);
+
+/// Whether \p text has no other characters than digits.
+bool hasOnlyDigits(std::string_view text);
 
 /// Whether the two are the same but for the case of ASCII letters.
 bool equalsIgnoringCase(std::string_view a, std::string_view b);

@@ -15,6 +15,7 @@ namespace {
 
 // The capture pattern, the version, flags, the granule position, the serial number of the stream, the number of the page, a
 // checksum and the number of segments.
+constexpr std::string_view CAPTURE_PATTERN = "OggS";
 constexpr std::size_t PAGE_HEADER_SIZE = 27;
 constexpr std::size_t CHECKSUM_OFFSET = 22;
 
@@ -52,7 +53,7 @@ struct Page {
 
 bool startsPage(ByteView bytes)
 {
-  return bytes.has(0, PAGE_HEADER_SIZE) && bytes.contains("OggS") && bytes[4] == 0;
+  return bytes.has(0, PAGE_HEADER_SIZE) && bytes.contains(CAPTURE_PATTERN) && bytes[4] == 0;
 }
 
 /// The page with the header \p header, which startsPage() is true for, and the segments \p lacing.
@@ -67,25 +68,41 @@ Page parsePage(ByteView header, ByteView lacing)
   return page;
 }
 
-/// CRC-32 with the polynomial 0x04C11DB7 and without reflection, over a page whose checksum is taken as zero.
-std::uint32_t checksumOf(ByteView page)
-{
-  static const std::array<std::uint32_t, 256> table = [] {
-    std::array<std::uint32_t, 256> values {};
-    for(std::uint32_t i = 0; i < values.size(); ++i) {
-      std::uint32_t value = i << 24;
+/// What a byte adds to a CRC-32 with the polynomial 0x04C11DB7 and without reflection: in the first table on its own, and in the
+/// ones after it with one to seven more bytes behind it.
+constexpr std::array<std::array<std::uint32_t, 256>, 8> CHECKSUMS = [] {
+  std::array<std::array<std::uint32_t, 256>, 8> tables {};
+  for(std::uint32_t i = 0; i < 256; ++i) {
+    std::uint32_t value = i << 24;
+    for(std::size_t behind = 0; behind < tables.size(); ++behind) {
       for(int bit = 0; bit < 8; ++bit)
         value = value & 0x80000000 ? value << 1 ^ 0x04C11DB7 : value << 1;
-      values[i] = value;
+      tables[behind][i] = value;
     }
-    return values;
-  }();
-  std::uint32_t sum = 0;
-  for(std::size_t i = 0; i < page.size(); ++i) {
-    const bool own = i >= CHECKSUM_OFFSET && i < CHECKSUM_OFFSET + 4;
-    sum = sum << 8 ^ table[(sum >> 24 ^ (own ? 0U : page[i])) & 0xFF];
   }
+  return tables;
+}();
+
+/// The checksum of what has the checksum \p sum with \p bytes behind it.
+std::uint32_t addToChecksum(std::uint32_t sum, ByteView bytes)
+{
+  // Eight bytes at once: none of them has to wait for the sum of those before it, which takes most of the time one by one.
+  for(; bytes.has(0, 8); bytes = bytes.sub(8)) {
+    sum ^= bytes.be32(0);
+    sum = CHECKSUMS[7][sum >> 24] ^ CHECKSUMS[6][sum >> 16 & 0xFF] ^ CHECKSUMS[5][sum >> 8 & 0xFF] ^ CHECKSUMS[4][sum & 0xFF] ^
+          CHECKSUMS[3][bytes[4]] ^ CHECKSUMS[2][bytes[5]] ^ CHECKSUMS[1][bytes[6]] ^ CHECKSUMS[0][bytes[7]];
+  }
+  for(const std::uint8_t byte : bytes)
+    sum = sum << 8 ^ CHECKSUMS[0][sum >> 24 ^ byte];
   return sum;
+}
+
+/// The checksum of a page, in which the one it states counts as zero.
+std::uint32_t checksumOf(ByteView page)
+{
+  constexpr std::array<std::uint8_t, 4> ZEROS {};
+  const std::uint32_t start = addToChecksum(0, page.sub(0, CHECKSUM_OFFSET));
+  return addToChecksum(addToChecksum(start, {ZEROS.data(), ZEROS.size()}), page.sub(CHECKSUM_OFFSET + ZEROS.size()));
 }
 
 /// What the first packet of a stream says about it: where its Vorbis comment is in the second one, and how its granule
@@ -167,23 +184,29 @@ public:
     bool skipping = page.continued && !unfinished_;
     if(!page.continued)
       packet_.clear();
-    std::size_t position = 0;
+    std::size_t start = 0;
+    std::size_t end = 0;
+    const auto takePart = [&] {
+      const ByteView part = body.sub(start, end - start);
+      packet_.insert(packet_.end(), part.begin(), part.end());
+    };
     for(const std::uint8_t segment : page.lacing) {
-      if(!skipping) {
-        const ByteView bytes = body.sub(position, segment);
-        packet_.insert(packet_.end(), bytes.begin(), bytes.end());
-      }
-      position += segment;
+      end += segment;
       // A segment of less than 255 bytes ends its packet.
-      if(segment < 255) {
-        if(!skipping)
-          finishPacket();
-        packet_.clear();
-        skipping = false;
-        if(done_)
-          return;
+      if(segment == 255)
+        continue;
+      if(!skipping) {
+        takePart();
+        finishPacket();
       }
+      packet_.clear();
+      if(done_)
+        return;
+      skipping = false;
+      start = end;
     }
+    if(!skipping)
+      takePart();
     unfinished_ = !page.lacing.empty() && page.lacing.back() == 255;
   }
 
@@ -296,36 +319,33 @@ private:
     if(!bytes)
       return;
     const ByteView tail(*bytes);
+    const std::string_view chars = tail.chars();
     std::map<std::uint32_t, std::int64_t> granules;
     std::size_t checked = 0;
-    for(std::size_t position = 0; tail.has(position, PAGE_HEADER_SIZE);) {
+    std::size_t next = 0;
+    for(std::size_t position = chars.find(CAPTURE_PATTERN); position != std::string_view::npos; position = chars.find(CAPTURE_PATTERN, next)) {
       // The tail can start anywhere in a page, and the pattern of a page can occur in the media, so a page only counts if
       // its checksum is right.
+      next = position + 1;
       const ByteView rest = tail.sub(position);
-      if(!startsPage(rest) || !rest.has(PAGE_HEADER_SIZE, rest[PAGE_HEADER_SIZE - 1])) {
-        ++position;
+      if(!startsPage(rest) || !rest.has(PAGE_HEADER_SIZE, rest[PAGE_HEADER_SIZE - 1]))
         continue;
-      }
       const Page page = parsePage(rest, rest.sub(PAGE_HEADER_SIZE, rest[PAGE_HEADER_SIZE - 1]));
       const std::size_t size = page.headerSize() + page.bodySize();
-      if(!rest.has(0, size)) {
-        ++position;
+      if(!rest.has(0, size))
         continue;
-      }
       checked += size;
       if(checked > MAX_CHECKED_SIZE)
         return;
-      if(checksumOf(rest.sub(0, size)) != rest.le32(CHECKSUM_OFFSET)) {
-        ++position;
+      if(checksumOf(rest.sub(0, size)) != rest.le32(CHECKSUM_OFFSET))
         continue;
-      }
       // A stream that did not begin at the start belongs to another file chained to this one. The positions of its pages do
       // not include what came before, so no page tells the length of the whole.
       if(streams_.count(page.serial) == 0)
         return;
       if(page.granule >= 0)
         granules[page.serial] = page.granule;
-      position += size;
+      next = position + size;
     }
     double longest = 0;
     for(const auto &[serial, granule] : granules) {

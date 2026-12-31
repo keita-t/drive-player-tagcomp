@@ -94,8 +94,21 @@ TEST(Flv, WhenAFileWasMadeIsNotTheDateOfTheWork)
 
 TEST(Flv, WhatComesBeforeADamagedValueIsKept)
 {
-  const Data damaged = byte(8) + be32(2) + be16(5) + "title" + flv::string("Kept") + be16(6) + "artist" + byte(0x42);
-  EXPECT_EQ(TestFile(flv::file({flv::onMetaData(damaged)})).summary(), Summary().title("Kept"));
+  const Data title = byte(8) + be32(2) + be16(5) + "title" + flv::string("Kept");
+  const Data artist = be16(6) + "artist";
+  const std::vector<std::pair<std::string, Data>> endings {
+    {"a value of an unknown type", artist + byte(0x42)},
+    {"a number that is cut off", artist + byte(0) + zeros(7)},
+    {"a string without a whole length", artist + byte(2) + zeros(1)},
+    {"a string that is cut off", artist + byte(2) + be16(5) + "Some"},
+    {"an array without a whole count", artist + byte(0x0A) + zeros(3)},
+    {"an array that is cut off", artist + byte(0x0A) + be32(2) + flv::number(1)},
+    {"a list of properties without a whole count", artist + byte(8) + zeros(3)},
+    {"a name that is cut off", be16(6) + "art"},
+    {"nothing, not even an end", {}},
+  };
+  for(const auto &[what, ending] : endings)
+    EXPECT_EQ(TestFile(flv::file({flv::onMetaData(title + ending)})).summary(), Summary().title("Kept")) << what;
 }
 
 TEST(Flv, OtherCallsAndFarAwayTagsAreNotRead)
@@ -248,6 +261,14 @@ TEST(Midi, ALargeFileIsReadWhole)
 TEST(Midi, ATrackWithoutAnEndPlaysToItsLastEvent)
 {
   EXPECT_EQ(TestFile(midi::file(0, {midi::event(0, {0x90, 60, 100}) + midi::event(960, {0x80, 60, 0})}, 96)).summary(), Summary().duration(5000));
+}
+
+TEST(Midi, ANumberThatIsTooLongEndsTheTrack)
+{
+  const Data start = midi::meta(0, 3, "Title") + midi::event(960, {0x90, 60, 100});
+  const Data tooLong = bytes({0xFF, 0xFF, 0xFF, 0xFF, 0x7F});
+  for(const Data &damaged : {tooLong, midi::number(0) + byte(0xF0) + tooLong, midi::number(0) + bytes({0xFF, 1}) + tooLong})
+    EXPECT_EQ(TestFile(midi::file(0, {start + damaged + midi::event(9600, {60, 0}) + midi::end()}, 96)).summary(), Summary().title("Title").duration(5000));
 }
 
 TEST(Midi, ATrackTheSourceDoesNotGiveLeavesTheLengthOpen)

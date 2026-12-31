@@ -296,30 +296,24 @@ private:
     if(name == "WM/Track") {
       // The predecessor of "WM/TrackNumber" counts from zero.
       const std::string stated = trimmed(text);
-      const bool isNumber = !stated.empty() && stated.size() < 9 && stated.find_first_not_of("0123456789") == std::string::npos;
+      const bool isNumber = !stated.empty() && stated.size() < 9 && hasOnlyDigits(stated);
       text = isNumber ? std::to_string(std::stoul(stated) + 1) : std::string();
     }
-    const CodedName *code = findCode(ATTRIBUTES, name);
-    block.add(code ? KnownName {std::string(code->name), code->preference} : KnownName {}, name, text);
+    block.add(knownName(ATTRIBUTES, name), name, text);
   }
 
   /// Adds the picture whose value starts with \p prefix, has \p length bytes in all and is at \p offset of the file: what it
   /// shows, the size of the image, its media type, a description and the image.
   void addPicture(ByteView prefix, std::uint64_t offset, std::uint64_t length)
   {
-    const auto end = [prefix](std::size_t position) {
-      while(prefix.has(position, 2) && prefix.le16(position) != 0)
-        position += 2;
-      return position;
-    };
     const std::uint64_t size = prefix.le32(1);
-    const std::size_t typeEnd = end(5);
-    const std::size_t descriptionEnd = end(typeEnd + 2);
+    const std::size_t typeEnd = endOfString(prefix, 5, 2);
+    const std::size_t descriptionEnd = endOfString(prefix, typeEnd + 2, 2);
     const std::uint64_t imageAt = descriptionEnd + 2;
     if(!prefix.has(descriptionEnd, 2) || size == 0 || imageAt + size > length)
       return;
     Picture picture;
-    picture.type = static_cast<PictureType>(prefix[0] <= 20 ? prefix[0] : 0);
+    picture.type = pictureType(prefix[0]);
     picture.mimeType = imageType(fromUtf16Le(prefix.sub(5, typeEnd - 5)));
     picture.description = trimmed(fromUtf16Le(prefix.sub(typeEnd + 2, descriptionEnd - typeEnd - 2)));
     pictures_.push_back(PictureAccess::at(std::move(picture), offset + imageAt, size));
