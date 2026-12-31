@@ -130,11 +130,17 @@ TEST(Ogg, TheRestOfAPacketThatBeganUnseenIsNoComment)
   rest.continued = true;
   PageOptions unfinished = rest;
   unfinished.unfinished = true;
-  // The packet that is not seen from its beginning ends on the page, or the page before the comment is full of it.
-  for(const Data &lost : {page(AUDIO, 5, 0, {media(100)}, rest), page(AUDIO, 5, 0, {media(510)}, unfinished)}) {
-    const TestFile file(begin(AUDIO, vorbisHeader()) + lost + page(AUDIO, 6, 0, {vorbisComment({{"TITLE", "Title"}})}));
-    EXPECT_EQ(file.text("TITLE"), "Title");
+  const Data full = page(AUDIO, 5, 0, {media(510)}, unfinished);
+  const Data last = page(AUDIO, 6, 0, {media(100)}, rest);
+  const Data comment = vorbisComment({{"TITLE", "Title"}});
+  // The packet that is not seen from its beginning takes one page, is cut off by the next packet, or goes on over several pages.
+  for(const Data &lost : {last, full, full + last, full + full + full + last}) {
+    const TestFile file(begin(AUDIO, vorbisHeader()) + lost + page(AUDIO, 7, 0, {comment}));
+    EXPECT_EQ(file.text("TITLE"), "Title") << lost.size();
   }
+  // The comment can begin on the page the other packet ends on, and go on itself.
+  const Data together = page(AUDIO, 6, 0, {media(100), vorbisComment({{"TITLE", "Title"}, {"ARTIST", "Artist"}})}, rest);
+  EXPECT_EQ(TestFile(begin(AUDIO, vorbisHeader()) + full + together).summary(), Summary().title("Title").artist("Artist"));
 }
 
 TEST(Ogg, ACommentCanGoOnOnAnyNumberOfPages)
