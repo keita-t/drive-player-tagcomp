@@ -42,6 +42,7 @@ int main()
 | Matroska、WebM | 各 level のタグ、segment の title と日付 | 添付画像 | segment の情報 |
 | MP4、M4A、QuickTime、3GPP | iTunes の item list、QuickTime の metadata と user data、3GPP asset、ID3v2 | `covr`、ID3v2 | movie header（fragment 形式を除く） |
 | WAV、RF64、BW64 | ID3v2、`INFO` list | ID3v2 | 音声データの大きさ |
+| Wave64（W64） | ID3v2、`INFO` list、summary list | ID3v2 | 音声データの大きさ |
 | AVI | `INFO` list | | 映像 stream |
 | ASF（WMA、WMV） | Content Description、ファイルの属性 | `WM/Picture` | File Properties |
 | Ogg（Theora、Ogg Media、Vorbis、Opus、FLAC、Speex） | 各 stream の Vorbis comment | `METADATA_BLOCK_PICTURE` | 各 stream の最後の page |
@@ -49,9 +50,18 @@ int main()
 | Flash Video | `onMetaData` | | `onMetaData` |
 | RealMedia | content description | | file properties |
 | OpenMG audio（OMA） | ID3v2 | ID3v2 | 音声データの大きさ |
+| TAK | APEv2 | APEv2 | stream information |
+| TwinVQ（VQF） | header の chunk | | 音声データの大きさ |
 | Standard MIDI File | 最初の track の名前、著作権表示、text | | event と tempo の変化 |
+| RIFF 形式の MIDI（RMI） | `INFO` list、中の MIDI ファイルのタグ | | 中の MIDI ファイルの長さ |
+| VGM、VGZ | GD3 | | サンプル数 |
+| GYM（header のあるもの） | header の文字列 | | event |
 
-形式は、ファイル名ではなく先頭のバイト列で判定します。`tagcomp::detectFormat()` は、それ以上を読まずに形式だけを返します。
+形式は、ファイル名ではなく先頭のバイト列で判定します。`tagcomp::detectFormat()` は、それ以上を読まずに形式だけを返します。VGZ だけは、
+先頭の約 1 KiB を読みます。gzip で圧縮したファイルの中身は、伸長してみないと分からないためです。
+
+ゲーム音楽では、ゲーム名が `ALBUM` になります。GD3 タグには、英語名と原語名の両方が入っています。`text()` は英語名を返し、英語名がなければ原語名を
+返します。順に取り出せば、両方が得られます。
 
 ## タグ
 
@@ -103,7 +113,8 @@ auto file = tagcomp::MediaFile::open(source);
 - 同じバイトを 2 回要求しません。
 - 画像は、求められたときに初めて探します。読んだ画像は保持しないので、`readPicture()` を呼ぶたびに読み直すことがあります。
 
-一般的なファイルでは、読み取りは 1〜5 回です。読み取り元の側で打ち切ることもできます。`read()` が一度 false を返すと、以後は呼ばれません。このとき
+一般的なファイルでは、読み取りは 1〜5 回です。ただし、MIDI と GYM は長さを知るために全体を読みます。VGZ は、たいてい末尾にあるタグの位置まで
+読みます。読み取り元の側で打ち切ることもできます。`read()` が一度 false を返すと、以後は呼ばれません。このとき
 `isComplete()` は false になり、それまでに見つかった内容はそのまま使えます。ただし、長さだけは正しくない場合があります。
 
 ## 壊れたファイル
@@ -121,6 +132,7 @@ Ogg のタグには大きさが記録されておらず、画像もタグの中�
 - sample rate など、音声と映像の属性
 - fragment 形式の MP4 の長さ。ファイルに書かれている長さが、一部分だけのものである場合があるためです
 - ID3v2 タグの、圧縮または暗号化された frame
+- header のない GYM。タグがなく、ほかのファイルと区別もできないためです
 - ファイルに記録のない code page の文字列。文字コードを定めていない形式では、UTF-8 として正しければ UTF-8、そうでなければ Latin-1 として読みます
 - FLAC や MP3 など、上の container に入っていないファイル。これらは [TagLib](https://taglib.org) が読みます。タグの名前は TagLib の property 名に
   合わせてあるので、並べて使えます。tagcomp は TagLib の一部ではなく、TagLib のコードも含みません
