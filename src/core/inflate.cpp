@@ -194,8 +194,8 @@ Inflater::State Inflater::startMember()
     return State::Ended;
   for(int i = 0; i < 3; ++i)
     take(16);
-  if(*flags & Extra)
-    passOver(take(16).value_or(0));
+  if(const auto size = *flags & Extra ? take(16) : std::nullopt)
+    passOver(*size);
   for(const unsigned flag : {Name, Comment}) {
     // A text with a zero behind it.
     while(*flags & flag && take(8).value_or(0) != 0) {}
@@ -375,11 +375,10 @@ bool Inflater::nextPiece()
   return true;
 }
 
-/// Passes over \p count bytes of the file, of which only those at hand have been read. The next bit has to be the first one of a byte.
+/// Passes over \p count bytes of the file, of which only those at hand have been read. This is for the header of a member, where no bits are
+/// ready: data leave 16 at most when they end, and the check behind them takes these.
 void Inflater::passOver(std::uint64_t count)
 {
-  for(; count > 0 && bitCount_ > 0; --count)
-    take(8);
   const std::uint64_t atHand = std::min<std::uint64_t>(count, piece_.size() - used_);
   used_ += static_cast<std::size_t>(atHand);
   position_ += std::min(count - atHand, in_.size() - position_);

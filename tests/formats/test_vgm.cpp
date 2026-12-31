@@ -173,6 +173,15 @@ TEST(Vgz, AFileCanHaveSeveralMembers)
     EXPECT_EQ(TestFile(member(WHOLE.substr(0, at)) + member(WHOLE.substr(at), 0x08, Data("name\0", 5))).summary(), summary()) << at;
   EXPECT_EQ(TestFile(member(WHOLE.substr(0, 10)) + member({}) + member(WHOLE.substr(10, 90)) + member(WHOLE.substr(100)) + zeros(500)).summary(), summary());
   EXPECT_EQ(TestFile(member(WHOLE.substr(0, 100)) + "x" + member(WHOLE.substr(100))).summary(), Summary().duration(10000)) << "something between them";
+  // Data that are compressed end at any bit, and the header of the next member starts at a whole byte.
+  for(std::size_t at = 0; at < 40; ++at) {
+    for(const bool isFixed : {true, false}) {
+      const deflate::Items items = deflate::literals(WHOLE.substr(0, at));
+      Writer first;
+      const Data start = isFixed ? first.fixed(items, true).data() : first.dynamic(items, unevenLengths(), {1}, true).data();
+      EXPECT_EQ(TestFile(deflate::gzip(start) + member(WHOLE.substr(at), 0x0C, le16(300) + media(300) + "name" + '\0')).summary(), summary()) << at;
+    }
+  }
   // What a member repeats has to be in it.
   const Data second = deflate::gzip(Writer().fixed({deflate::Item(10, 5)}).stored(WHOLE.substr(110), true).data());
   EXPECT_EQ(TestFile(member(WHOLE.substr(0, 100)) + second).summary(), Summary().duration(10000));
