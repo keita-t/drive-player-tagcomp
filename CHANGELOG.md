@@ -2,7 +2,7 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
-## Unreleased
+## 1.2.0
 
 - More formats are read. `Format` and `TagForm` have new values for them, behind the ones that were there:
   - Wave64 (`.w64`): what is read of a WAV file, and the summary list

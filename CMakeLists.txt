@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(tagcomp
-  VERSION 1.1.2
+  VERSION 1.2.0
   DESCRIPTION "Reads the tags, pictures and length of media files in containers from Matroska to MIDI"
   HOMEPAGE_URL "https://github.com/keita-t/drive-player-tagcomp"
   LANGUAGES CXX)
