@@ -105,18 +105,13 @@ public:
   Implementation(std::unique_ptr<Source> owned, Source &source, const Options &options) :
     owned_(std::move(owned)), in(source, options) {}
 
-  /// Finds out the format and reads the tags. Returns whether that is one the library reads.
-  bool open()
+  /// The file of \p source, which \p owned is unless it belongs to somebody else, or nothing if the library does not read it.
+  static std::optional<MediaFile> open(std::unique_ptr<Source> owned, Source &source, const Options &options)
   {
-    const auto found = formatIn(in);
-    if(!found)
-      return false;
-    format = *found;
-    reader = makeReader(format, in);
-    if(!reader || !reader->read())
-      return false;
-    tags = Tags(reader->takeTags());
-    return true;
+    auto implementation = std::make_unique<Implementation>(std::move(owned), source, options);
+    if(!implementation->read())
+      return std::nullopt;
+    return MediaFile(std::move(implementation));
   }
 
   /// Looks for the next picture. Returns false after the last one.
@@ -133,6 +128,20 @@ public:
   }
 
 private:
+  /// Finds out the format and reads the tags. Returns whether that is one the library reads.
+  bool read()
+  {
+    const auto found = formatIn(in);
+    if(!found)
+      return false;
+    format = *found;
+    reader = makeReader(format, in);
+    if(!reader || !reader->read())
+      return false;
+    tags = Tags(reader->takeTags());
+    return true;
+  }
+
   // The source, unless it belongs to somebody else. The reader below refers to it.
   std::unique_ptr<Source> owned_;
   bool allPicturesFound_ = false;
@@ -152,19 +161,13 @@ MediaFile &MediaFile::operator=(MediaFile &&) noexcept = default;
 
 std::optional<MediaFile> MediaFile::open(Source &source, const Options &options)
 {
-  auto implementation = std::make_unique<Implementation>(nullptr, source, options);
-  if(!implementation->open())
-    return std::nullopt;
-  return MediaFile(std::move(implementation));
+  return Implementation::open(nullptr, source, options);
 }
 
 std::optional<MediaFile> MediaFile::open(std::unique_ptr<Source> source, const Options &options)
 {
   Source &file = *source;
-  auto implementation = std::make_unique<Implementation>(std::move(source), file, options);
-  if(!implementation->open())
-    return std::nullopt;
-  return MediaFile(std::move(implementation));
+  return Implementation::open(std::move(source), file, options);
 }
 
 std::optional<MediaFile> MediaFile::open(const std::filesystem::path &path, const Options &options)

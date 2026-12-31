@@ -262,14 +262,15 @@ int run(const std::vector<std::string> &words)
       succeeded = false;
       continue;
     }
-    auto media = tagcomp::MediaFile::open(source);
+    auto opened = tagcomp::MediaFile::open(source);
+    tagcomp::MediaFile *const media = opened ? &*opened : nullptr;
     if(arguments.json)
-      std::cout << toJson(path, media ? &*media : nullptr, arguments, source) << '\n';
+      std::cout << toJson(path, media, arguments, source) << '\n';
     else
-      printText(path, media ? &*media : nullptr, arguments, source);
+      printText(path, media, arguments, source);
     if(!media)
       succeeded = false;
-    if(!arguments.cover.empty() && &path == &arguments.files.back() && !writeCover(media ? &*media : nullptr, path, arguments.cover))
+    if(!arguments.cover.empty() && &path == &arguments.files.back() && !writeCover(media, path, arguments.cover))
       succeeded = false;
   }
   return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
