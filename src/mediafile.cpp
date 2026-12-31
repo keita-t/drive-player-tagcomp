@@ -44,6 +44,8 @@ std::optional<Format> formatOf(ByteView start)
     return Format::Oma;
   if(start.contains("MThd"sv))
     return Format::Midi;
+  if(start.contains("tBaK"sv))
+    return Format::Tak;
   // The kinds of box a file of the MP4 family starts with. Only newer ones start with the box that says so.
   for(const std::string_view box : {"ftyp"sv, "moov"sv, "mdat"sv, "free"sv, "skip"sv, "wide"sv, "pnot"sv, "uuid"sv}) {
     if(start.contains(box, 4))
@@ -66,6 +68,7 @@ std::unique_ptr<FormatReader> makeReader(Format format, Reader &in)
   case Format::Avi:
   case Format::Wave64:
   case Format::RiffMidi: return makeRiffReader(in);
+  case Format::Tak: return makeTakReader(in);
   case Format::Asf: return makeAsfReader(in);
   case Format::Ogg: return makeOggReader(in);
   case Format::Mp4: return makeMp4Reader(in);
@@ -96,6 +99,7 @@ std::string_view nameOf(Format format)
   case Format::Midi: return "MIDI";
   case Format::Wave64: return "Wave64";
   case Format::RiffMidi: return "RIFF MIDI";
+  case Format::Tak: return "TAK";
   }
   return "";
 }

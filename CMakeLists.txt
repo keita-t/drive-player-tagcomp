@@ -59,6 +59,9 @@ add_library(tagcomp
   src/formats/oma.cpp
   src/formats/realmedia.cpp
   src/formats/riff.cpp
+  src/formats/tak.cpp
+  src/tagforms/apev2.cpp
+  src/tagforms/apev2.h
   src/tagforms/id3v2.cpp
   src/tagforms/id3v2.h
   src/tagforms/vorbiscomment.cpp

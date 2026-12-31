@@ -29,6 +29,7 @@ add_executable(tagcomp-tests
   formats/test_realmedia.cpp
   formats/test_riff.cpp
   formats/test_riffmidi.cpp
+  formats/test_tak.cpp
   formats/test_wave64.cpp
   support/bytes.h
   support/formats/asf.h
@@ -41,11 +42,14 @@ add_executable(tagcomp-tests
   support/formats/oma.h
   support/formats/realmedia.h
   support/formats/riff.h
+  support/formats/tak.h
   support/formats/wave64.h
   support/promises.h
   support/samples.h
+  support/tagforms/apev2.h
   support/tagforms/id3.h
   support/testfile.h
+  tagforms/test_apev2.cpp
   tagforms/test_id3v2.cpp
   test_damaged.cpp
   test_mediafile.cpp)

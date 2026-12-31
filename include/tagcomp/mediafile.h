@@ -34,6 +34,7 @@ enum class Format {
   Midi,       ///< Standard MIDI Files (.mid, .midi, .kar)
   Wave64,     ///< Sony Wave64 (.w64)
   RiffMidi,   ///< Standard MIDI Files in RIFF (.rmi)
+  Tak,        ///< TAK (.tak)
 };
 
 /// A name for \p format that can be shown to a user, such as "Matroska".

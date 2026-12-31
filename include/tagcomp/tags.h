@@ -32,6 +32,7 @@ enum class TagForm {
   RealMediaContent,      ///< RealMedia: the content description chunk
   MidiEvents,            ///< MIDI, RIFF MIDI: text events
   Wave64Summary,         ///< Wave64: the summary list
+  Apev2,                 ///< TAK: an APE tag
 };
 
 /// A name for \p form that can be shown to a user, such as "iTunes item list".

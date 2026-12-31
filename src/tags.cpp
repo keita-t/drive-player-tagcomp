@@ -29,6 +29,7 @@ std::string_view nameOf(TagForm form)
   case TagForm::RealMediaContent: return "RealMedia content description";
   case TagForm::MidiEvents: return "MIDI events";
   case TagForm::Wave64Summary: return "Wave64 summary list";
+  case TagForm::Apev2: return "APEv2";
   }
   return "";
 }
