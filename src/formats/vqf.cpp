@@ -41,17 +41,22 @@ constexpr CodedName TEXTS[] = {
   {"PROD", "PRODUCER"},
   {"REMX", "REMIXER"},
   {"LABL", "LABEL"},
+  {"ISRC", "ISRC"},
   {"BAND", ""},
   {"PRSN", ""},
   {"FILE", ""},
 };
 
-/// The value of a chunk. A year and a track are text or a 16-bit number, which a month can follow. No text starts with a byte as small as
-/// that number does.
+/// The value of a chunk. A year and a track are text or a 16-bit number. The month can follow the year in a byte, which is zero if nobody
+/// has said it. No text starts with a byte as small as these numbers do.
 std::string valueOf(ByteView data, const KnownName &known)
 {
-  if((known.name == "DATE" || known.name == "TRACKNUMBER") && data.size() >= 2 && data.size() <= 4 && data[0] < 0x20)
-    return data.be16(0) > 0 ? std::to_string(data.be16(0)) : std::string();
+  if((known.name == "DATE" || known.name == "TRACKNUMBER") && data.size() >= 2 && data.size() <= 4 && data[0] < 0x20) {
+    std::string number = data.be16(0) > 0 ? std::to_string(data.be16(0)) : std::string();
+    if(const unsigned month = data[2]; known.name == "DATE" && !number.empty() && month >= 1 && month <= 12)
+      number += (month < 10 ? "-0" : "-") + std::to_string(month);
+    return number;
+  }
   return fromUtf8OrLatin1(data);
 }
 
@@ -64,7 +69,7 @@ public:
   {
     TagBlock block(tags_, TagForm::VqfChunks);
     std::uint32_t kilobits = 0;
-    std::optional<std::uint32_t> statedSize;
+    std::optional<std::uint64_t> statedSize;
     std::uint64_t position = FILE_HEADER_SIZE;
     for(int i = 0; i < MAX_CHUNKS; ++i) {
       const auto name = in_.read(position, NAME_SIZE);
@@ -74,7 +79,7 @@ public:
         // All frames have the same size.
         const std::uint64_t rest = in_.size() - position - NAME_SIZE;
         if(kilobits > 0)
-          setDuration(static_cast<double>(std::min<std::uint64_t>(statedSize.value_or(rest), rest)) * 8.0 / kilobits);
+          setDuration(static_cast<double>(std::min(statedSize.value_or(rest), rest)) * 8.0 / kilobits);
         break;
       }
       const auto header = in_.read(position, CHUNK_HEADER_SIZE);
