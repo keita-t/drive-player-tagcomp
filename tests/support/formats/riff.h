@@ -57,7 +57,7 @@ inline Data fmt(const Format &format = {})
 
 inline Data fact(std::uint32_t samples) { return chunk("fact", le32(samples)); }
 inline Data data(std::size_t size, std::optional<std::uint64_t> statedSize = {}) { return chunk("data", media(size), statedSize); }
-inline Data ds64(std::uint64_t dataSize) { return chunk("ds64", le64(0) + le64(dataSize) + le64(0) + le32(0)); }
+inline Data ds64(std::uint64_t dataSize, std::uint64_t samples = 0) { return chunk("ds64", le64(0) + le64(dataSize) + le64(samples) + le32(0)); }
 
 inline Data avih(std::uint32_t microsecondsPerFrame, std::uint32_t frames)
 {

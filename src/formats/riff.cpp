@@ -189,9 +189,11 @@ private:
       const std::uint32_t stated = ByteView(*header).le32(4);
       Chunk chunk {std::string(nameAt(*header, 0)), position + HEADER_SIZE, stated};
       if(longForm && chunk.name == "ds64" && !longDataSize_) {
-        // The size of the file and then the size of the data. The chunk comes before the data.
-        if(const auto sizes = in_.read(chunk.dataStart, 16); sizes && stated >= 16)
+        // The size of the file, the size of the data and the number of samples. The chunk comes before the data.
+        if(const auto sizes = stated >= 16 ? in_.read(chunk.dataStart, std::min<std::size_t>(stated, 24)) : std::nullopt) {
           longDataSize_ = ByteView(*sizes).le64(8);
+          longSampleCount_ = ByteView(*sizes).le64(16);
+        }
       }
       if(chunk.name == "data" && stated == UNKNOWN_SIZE && longDataSize_)
         chunk.size = *longDataSize_;
@@ -267,6 +269,7 @@ private:
     const auto header = in_.read(0, wave64::FIRST_CHUNK);
     if(!header || !ByteView(*header).contains(wave64::RIFF) || !ByteView(*header).contains(wave64::WAVE, wave64::HEADER_SIZE))
       return false;
+    isWave64_ = true;
     walkWave64();
     readWave();
     readSummary(2);
@@ -321,6 +324,15 @@ private:
     }
   }
 
+  /// The number of samples according to the data of a fact chunk, or 0 if they do not tell. It has 64 bits in Wave64 and 32 elsewhere. If
+  /// it does not fit into those, the long forms have it with the size of the data.
+  std::uint64_t samplesIn(ByteView fact) const
+  {
+    if(isWave64_ && fact.has(0, 8))
+      return fact.le64(0);
+    return fact.le32(0) == UNKNOWN_SIZE && longDataSize_ ? longSampleCount_ : fact.le32(0);
+  }
+
   void readWaveDuration()
   {
     const auto bytes = dataOf(find("fmt "));
@@ -338,8 +350,8 @@ private:
       // The byte rate of a compressed format is an average. The number of samples is exact, if it is there.
       const Chunk *chunk = find("fact");
       const auto fact = dataOf(chunk);
-      if(const std::uint32_t samples = fact ? ByteView(*fact).le32(0) : 0; samples > 0) {
-        setDuration(samples * 1000.0 / sampleRate);
+      if(const std::uint64_t samples = fact ? samplesIn(*fact) : 0; samples > 0) {
+        setDuration(static_cast<double>(samples) * 1000.0 / sampleRate);
         return;
       }
       // It is there, but the source did not give it.
@@ -399,6 +411,8 @@ private:
 
   std::vector<Chunk> chunks_;
   std::optional<std::uint64_t> longDataSize_;
+  std::uint64_t longSampleCount_ = 0;
+  bool isWave64_ = false;
 };
 
 }  // namespace

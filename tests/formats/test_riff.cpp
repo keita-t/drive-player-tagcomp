@@ -121,6 +121,22 @@ TEST(Wave, TheLongFormsHaveTheSizeInAChunkOfItsOwn)
   }
 }
 
+TEST(Wave, TheLongFormsHaveTheNumberOfSamplesThereAsWell)
+{
+  Format mp3;
+  mp3.tag = 0x55;
+  mp3.sampleRate = 44100;
+  mp3.byteRate = 10000;
+  const auto timed = [&](const Data &sizes, std::uint32_t samples) {
+    return TestFile(build::riff::file("WAVE", sizes + fmt(mp3) + fact(samples) + data(20000, 0xFFFFFFFF), "RF64", 0xFFFFFFFF)).summary();
+  };
+  const std::uint64_t many = (std::uint64_t {1} << 32) + 44100;
+  EXPECT_EQ(timed(ds64(20000, many), 0xFFFFFFFF), Summary().duration(97392549));
+  EXPECT_EQ(timed(ds64(20000, many), 441000), Summary().duration(10000)) << "a number that fits";
+  EXPECT_EQ(timed(ds64(20000), 0xFFFFFFFF), Summary().duration(2000)) << "by the average rate, when nobody has said it";
+  EXPECT_EQ(timed(chunk("ds64", le64(0) + le64(10000)), 0xFFFFFFFF), Summary().duration(1000)) << "a chunk that ends before it";
+}
+
 TEST(Wave, PaddingThatWasLeftOutDoesNotMatter)
 {
   for(const bool pad : {true, false}) {

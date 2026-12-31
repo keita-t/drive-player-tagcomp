@@ -40,7 +40,9 @@ TEST(Wave64, ACompressedFileIsTimedByItsSamples)
   mp3.tag = 0x55;
   mp3.sampleRate = 44100;
   mp3.byteRate = 12000;
-  EXPECT_EQ(TestFile(wave64::file(wave64::fmt(mp3) + chunk(guid("fact"), le32(441000)) + data(10000))).summary(), Summary().duration(10000));
+  EXPECT_EQ(TestFile(wave64::file(wave64::fmt(mp3) + chunk(guid("fact"), le64(441000)) + data(10000))).summary(), Summary().duration(10000));
+  const std::uint64_t many = (std::uint64_t {1} << 32) + 44100;
+  EXPECT_EQ(TestFile(wave64::file(wave64::fmt(mp3) + chunk(guid("fact"), le64(many)) + data(10000))).summary(), Summary().duration(97392549));
 }
 
 TEST(Wave64, TheAudioIsNotRead)
