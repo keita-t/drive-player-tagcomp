@@ -203,6 +203,33 @@ TEST(Vgz, TheFormatIsKnownFromTheStart)
   EXPECT_LE(source.bytesRead(), 1100U);
 }
 
+TEST(Vgz, LongFieldsOfTheHeaderAreNotReadToKnowTheFormat)
+{
+  const Data compressed = deflate::stored(WHOLE);
+  // Around the end of the first piece that is read, and as long as it can be.
+  for(const std::size_t size : {std::size_t {0}, std::size_t {1}, std::size_t {1000}, std::size_t {1011}, std::size_t {1012}, std::size_t {1013}, std::size_t {5000}, std::size_t {65535}}) {
+    SCOPED_TRACE(size);
+    const Data data = deflate::gzip(compressed, 0x0C, le16(size) + media(size) + "name" + '\0');
+    RecordingSource source(data);
+    EXPECT_EQ(tagcomp::detectFormat(source), tagcomp::Format::Vgm);
+    EXPECT_LE(source.bytesRead(), 3100U);
+    EXPECT_EQ(TestFile(data).summary(), summary());
+    EXPECT_EQ(TestFile(data, exactReads()).summary(), summary());
+  }
+}
+
+TEST(Vgz, WhatDoesNotSayItsFormatSoonIsNotReadOn)
+{
+  Data members;
+  for(int i = 0; i < 1000; ++i)
+    members += deflate::gzip(deflate::stored({}));
+  for(const Data &data : {deflate::gzip({}, 0x08, Data(100000, 'n')), members + vgz(deflate::stored(WHOLE)), deflate::gzip({}, 0x04, le16(50000)) + media(1000)}) {
+    RecordingSource source(data);
+    EXPECT_EQ(tagcomp::detectFormat(source), std::nullopt);
+    EXPECT_LE(source.bytesRead(), 4200U);
+  }
+}
+
 TEST(Vgz, ALargeFileTakesFewReads)
 {
   const TestFile file(vgz(deflate::stored(vgm::file(441000, vgm::gd3(STRINGS), 3000000))));

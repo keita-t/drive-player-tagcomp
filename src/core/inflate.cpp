@@ -17,9 +17,6 @@ constexpr std::size_t WINDOW_SIZE = 32768;
 constexpr std::uint64_t FIRST_PIECE_SIZE = 1024;
 constexpr std::uint64_t LARGEST_PIECE_SIZE = 1024 * 1024;
 
-// How much compressed data is read of a file, whatever it gives. Files that are worth a tag have a few MiB at most.
-constexpr std::uint64_t MAX_COMPRESSED_SIZE = 32 * 1024 * 1024;
-
 // Every block takes the time to set its codes up, whatever it stands for. Real ones stand for hundreds of bytes at least, but for the last
 // one and those where a writer wants all before them to be readable. So only a few can be smaller than this.
 constexpr std::uint64_t SMALL_BLOCK_SIZE = 64;
@@ -114,11 +111,11 @@ PrefixCodes::Match PrefixCodes::find(std::uint32_t bits) const
   return {0, 0};
 }
 
-Inflater::Inflater(Reader &in, std::uint64_t offset, Form form) :
+Inflater::Inflater(Reader &in, std::uint64_t offset, Form form, std::uint64_t maxSize) :
   in_(in),
   position_(std::min(offset, in.size())),
-  end_(position_ + std::min(in.size() - position_, MAX_COMPRESSED_SIZE)),
   pieceSize_(FIRST_PIECE_SIZE),
+  remaining_(maxSize),
   form_(form),
   window_(WINDOW_SIZE)
 {
@@ -197,10 +194,8 @@ Inflater::State Inflater::startMember()
     return State::Ended;
   for(int i = 0; i < 3; ++i)
     take(16);
-  if(*flags & Extra) {
-    for(std::uint32_t left = take(16).value_or(0); left > 0; --left)
-      take(8);
-  }
+  if(*flags & Extra)
+    passOver(take(16).value_or(0));
   for(const unsigned flag : {Name, Comment}) {
     // A text with a zero behind it.
     while(*flags & flag && take(8).value_or(0) != 0) {}
@@ -366,17 +361,28 @@ bool Inflater::fill(int count)
 
 bool Inflater::nextPiece()
 {
-  const std::uint64_t size = std::min(pieceSize_, end_ - position_);
+  const std::uint64_t size = std::min({pieceSize_, remaining_, in_.size() - position_});
   auto piece = size > 0 ? in_.readOnce(position_, static_cast<std::size_t>(size)) : std::nullopt;
   if(!piece) {
-    end_ = position_;
+    remaining_ = 0;
     return false;
   }
   piece_ = std::move(*piece);
   used_ = 0;
   position_ += size;
+  remaining_ -= size;
   pieceSize_ = std::min(pieceSize_ * 2, LARGEST_PIECE_SIZE);
   return true;
+}
+
+/// Passes over \p count bytes of the file, of which only those at hand have been read. The next bit has to be the first one of a byte.
+void Inflater::passOver(std::uint64_t count)
+{
+  for(; count > 0 && bitCount_ > 0; --count)
+    take(8);
+  const std::uint64_t atHand = std::min<std::uint64_t>(count, piece_.size() - used_);
+  used_ += static_cast<std::size_t>(atHand);
+  position_ += std::min(count - atHand, in_.size() - position_);
 }
 
 }  // namespace tagcomp

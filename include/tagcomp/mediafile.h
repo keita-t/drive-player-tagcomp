@@ -44,8 +44,9 @@ enum class Format {
 TAGCOMP_EXPORT std::string_view nameOf(Format format);
 
 /// The format \p source has according to its first bytes, or nothing if the library does not read it.
-/// This only looks at the beginning: a damaged file can still fail to open. That takes 16 bytes, or about a
-/// thousand of a compressed file.
+/// This only looks at the beginning: a damaged file can still fail to open. That takes 16 bytes. Of a
+/// compressed file it takes about 1 KiB, and never more than 4 KiB: one that does not show by then what is
+/// inside has no format here, even if it can be opened.
 TAGCOMP_EXPORT std::optional<Format> detectFormat(Source &source);
 
 /// How a file is read. The defaults suit local files as well as files behind a network.

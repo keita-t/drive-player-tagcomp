@@ -55,8 +55,12 @@ public:
     Gzip,  ///< RFC 1952: any number of members, whose data follow each other
   };
 
-  /// Starts with what is at \p offset of the file. There are no bytes if that is not of \p form.
-  Inflater(Reader &in, std::uint64_t offset, Form form);
+  // How much of a file is read, whatever it gives. Files that are worth a tag have a few MiB at most.
+  static constexpr std::uint64_t MAX_COMPRESSED_SIZE = 32 * 1024 * 1024;
+
+  /// Starts with what is at \p offset of the file. There are no bytes if that is not of \p form. The data end where \p maxSize bytes of
+  /// the file have been read.
+  Inflater(Reader &in, std::uint64_t offset, Form form, std::uint64_t maxSize = MAX_COMPRESSED_SIZE);
 
   /// The next \p length bytes, or fewer if the data end before, are damaged or cannot be had.
   Bytes read(std::size_t length);
@@ -78,14 +82,16 @@ private:
   std::optional<std::uint32_t> take(int count);
   bool fill(int count);
   bool nextPiece();
+  void passOver(std::uint64_t count);
 
   Reader &in_;
-  // The piece of the file that is at hand and how much of it was used, and where the next one starts and how large it will be.
+  // The piece of the file that is at hand and how much of it was used, where the next one starts, how large it will be, and how much may
+  // still be read.
   Bytes piece_;
   std::size_t used_ = 0;
   std::uint64_t position_;
-  std::uint64_t end_;
   std::uint64_t pieceSize_;
+  std::uint64_t remaining_;
   // The bits that come next, the first one lowest.
   std::uint64_t bits_ = 0;
   int bitCount_ = 0;

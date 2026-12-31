@@ -59,7 +59,7 @@ The library only reads. It has no function that writes to a file.
 | GYM with a header | Texts of the header | | Events |
 
 The format is recognised by the first bytes of a file, never by its name; `tagcomp::detectFormat()` tells it without
-reading more. Only a VGZ file takes about 1 KiB, because any file can be inside one that gzip has compressed.
+reading more. Only a VGZ file takes about 1 KiB, and 4 KiB at most, because any file can be inside one that gzip has compressed.
 
 Of music for consoles, the name of the game is the `ALBUM`. A GD3 tag has names twice, in English and as they were
 originally; `text()` gives the English one, or the other if it is alone, and both are in the list.

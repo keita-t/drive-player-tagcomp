@@ -32,6 +32,9 @@ constexpr std::size_t TAG_HEADER_SIZE = 12;
 // The tag is mostly at the end, so everything before it has to be decompressed. Files with many recorded sounds have some 10 MiB.
 constexpr std::uint64_t MAX_DECOMPRESSED_SIZE = 64 * 1024 * 1024;
 
+// How much of a compressed file is read to find out what is inside. A name and what the first block starts with take a few hundred bytes.
+constexpr std::uint64_t MAX_DETECTION_SIZE = 4096;
+
 /// A string of the tag. It has them all in this order.
 struct Field {
   std::string_view nativeName;
@@ -126,7 +129,7 @@ private:
 
 bool isVgm(Reader &in)
 {
-  const auto start = isGzip(in) ? Inflater(in, 0, Inflater::Form::Gzip).read(MAGIC.size()) : in.read(0, MAGIC.size());
+  const auto start = isGzip(in) ? Inflater(in, 0, Inflater::Form::Gzip, MAX_DETECTION_SIZE).read(MAGIC.size()) : in.read(0, MAGIC.size());
   return start && ByteView(*start).contains(MAGIC);
 }
 
