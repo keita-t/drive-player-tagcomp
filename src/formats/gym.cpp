@@ -75,8 +75,7 @@ private:
       return std::nullopt;
     if(decompressedSize == 0)
       return in_.readOnce(HEADER_SIZE, static_cast<std::size_t>(size));
-    const auto compressed = zlibData(in_, HEADER_SIZE);
-    Bytes log = compressed ? Inflater(in_, *compressed).read(static_cast<std::size_t>(size)) : Bytes();
+    Bytes log = Inflater(in_, HEADER_SIZE, Inflater::Form::Zlib).read(static_cast<std::size_t>(size));
     return log.size() == size ? std::optional<Bytes>(std::move(log)) : std::nullopt;
   }
 

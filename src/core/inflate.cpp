@@ -5,8 +5,6 @@
 #include <iterator>
 #include <utility>
 
-#include "core/text.h"
-
 namespace tagcomp {
 
 namespace {
@@ -85,6 +83,9 @@ bool PrefixCodes::assign(const std::uint8_t *lengths, std::size_t count)
     nextIndex[length] = static_cast<std::uint16_t>(nextIndex[length - 1] + counts_[length - 1]);
   }
 
+  firstCode_ = nextCode;
+  firstIndex_ = nextIndex;
+
   short_.fill({0, 0});
   for(std::size_t symbol = 0; symbol < count; ++symbol) {
     const std::size_t length = lengths[symbol];
@@ -105,27 +106,20 @@ PrefixCodes::Match PrefixCodes::find(std::uint32_t bits) const
 {
   if(const Match match = short_[bits & (short_.size() - 1)]; match.length > 0)
     return match;
-  // The first code of each length, and the index of its symbol.
-  std::uint32_t first = 0;
-  std::uint32_t index = 0;
-  std::uint32_t code = 0;
-  for(std::uint16_t length = 1; length <= MAX_LENGTH; ++length) {
-    code = code << 1 | (bits >> (length - 1) & 1);
-    first <<= 1;
-    const std::uint32_t count = counts_[length];
-    if(code - first < count)
-      return {symbols_[index + (code - first)], length};
-    first += count;
-    index += count;
+  for(std::size_t length = SHORT_LENGTH + 1; length <= MAX_LENGTH; ++length) {
+    // Smaller numbers than the first wrap around and are too large as well.
+    if(const std::uint32_t offset = reversed(bits, length) - firstCode_[length]; offset < counts_[length])
+      return {symbols_[firstIndex_[length] + offset], static_cast<std::uint16_t>(length)};
   }
   return {0, 0};
 }
 
-Inflater::Inflater(Reader &in, std::uint64_t offset) :
+Inflater::Inflater(Reader &in, std::uint64_t offset, Form form) :
   in_(in),
   position_(std::min(offset, in.size())),
   end_(position_ + std::min(in.size() - position_, MAX_COMPRESSED_SIZE)),
   pieceSize_(FIRST_PIECE_SIZE),
+  form_(form),
   window_(WINDOW_SIZE)
 {
 }
@@ -142,7 +136,10 @@ std::uint64_t Inflater::advance(std::uint64_t length, Bytes *out)
 {
   const std::uint64_t start = produced_;
   while(state_ != State::Ended && produced_ - start < length) {
-    if(state_ == State::BetweenBlocks) {
+    if(state_ == State::BeforeMember) {
+      state_ = startMember();
+    }
+    else if(state_ == State::BetweenBlocks) {
       state_ = startBlock();
     }
     else if(state_ == State::InStored) {
@@ -178,6 +175,39 @@ void Inflater::put(std::uint8_t byte, Bytes *out)
   ++produced_;
   if(out)
     out->push_back(byte);
+}
+
+/// Reads the header in front of the compressed data.
+Inflater::State Inflater::startMember()
+{
+  memberStart_ = produced_;
+  constexpr std::uint32_t DEFLATE = 8;
+  if(form_ == Form::Zlib) {
+    // The kind of compression, and flags that make both bytes a multiple of 31. One of them is for data that need a dictionary.
+    const auto kind = take(8);
+    const auto flags = take(8);
+    return flags && (*kind & 0x0F) == DEFLATE && (*kind << 8 | *flags) % 31 == 0 && !(*flags & 0x20) ? State::BetweenBlocks : State::Ended;
+  }
+  // A magic, the kind of compression, flags, a time and two bytes about the writer.
+  enum Flag { HeaderCheck = 0x02, Extra = 0x04, Name = 0x08, Comment = 0x10 };
+  const auto magic = take(16);
+  const auto kind = take(8);
+  const auto flags = take(8);
+  if(!flags || *magic != 0x8B1F || *kind != DEFLATE)
+    return State::Ended;
+  for(int i = 0; i < 3; ++i)
+    take(16);
+  if(*flags & Extra) {
+    for(std::uint32_t left = take(16).value_or(0); left > 0; --left)
+      take(8);
+  }
+  for(const unsigned flag : {Name, Comment}) {
+    // A text with a zero behind it.
+    while(*flags & flag && take(8).value_or(0) != 0) {}
+  }
+  if(*flags & HeaderCheck)
+    take(16);
+  return State::BetweenBlocks;
 }
 
 Inflater::State Inflater::startBlock()
@@ -224,7 +254,15 @@ Inflater::State Inflater::endBlock()
 {
   if(produced_ - blockStart_ < SMALL_BLOCK_SIZE && ++smallBlocks_ > MAX_SMALL_BLOCKS)
     return State::Ended;
-  return isLastBlock_ ? State::Ended : State::BetweenBlocks;
+  if(!isLastBlock_)
+    return State::BetweenBlocks;
+  if(form_ != Form::Gzip)
+    return State::Ended;
+  // A check and the size follow at the next whole byte. Another member can come behind them.
+  take(bitCount_ % 8);
+  for(int i = 0; i < 4; ++i)
+    take(16);
+  return State::BeforeMember;
 }
 
 /// Reads the codes at the start of a block. Their lengths are compressed themselves, with codes whose lengths come first.
@@ -287,7 +325,7 @@ bool Inflater::startRepetition(std::uint32_t symbol)
     return false;
   left_ = LENGTHS[lengthIndex].base + *moreLength;
   distance_ = DISTANCES[*distanceIndex].base + *moreDistance;
-  return distance_ <= produced_;
+  return distance_ <= produced_ - memberStart_;
 }
 
 std::optional<std::uint32_t> Inflater::symbolOf(const PrefixCodes &codes)
@@ -339,53 +377,6 @@ bool Inflater::nextPiece()
   position_ += size;
   pieceSize_ = std::min(pieceSize_ * 2, LARGEST_PIECE_SIZE);
   return true;
-}
-
-std::optional<std::uint64_t> gzipData(Reader &in)
-{
-  // A magic, the kind of compression, flags, a time and two bytes about the writer.
-  constexpr std::uint64_t HEADER_SIZE = 10;
-  enum Flag { HeaderCheck = 0x02, Extra = 0x04, Name = 0x08, Comment = 0x10 };
-  constexpr std::uint8_t DEFLATE = 8;
-  // Names have a few dozen characters. They end with a zero.
-  constexpr std::uint64_t NAME_PART_SIZE = 256;
-  constexpr int MAX_NAME_PARTS = 16;
-
-  const auto header = in.read(0, HEADER_SIZE);
-  if(!header || !ByteView(*header).contains("\x1F\x8B") || (*header)[2] != DEFLATE)
-    return std::nullopt;
-  const unsigned flags = (*header)[3];
-  std::uint64_t position = HEADER_SIZE;
-  if(flags & Extra) {
-    const auto size = in.read(position, 2);
-    if(!size)
-      return std::nullopt;
-    position += 2 + std::uint64_t {ByteView(*size).le16(0)};
-  }
-  for(const unsigned flag : {Name, Comment}) {
-    bool isWhole = !(flags & flag);
-    for(int i = 0; i < MAX_NAME_PARTS && !isWhole; ++i) {
-      const std::uint64_t rest = in.size() - std::min(position, in.size());
-      const auto part = in.read(position, static_cast<std::size_t>(std::min(rest, NAME_PART_SIZE)));
-      if(!part || part->empty())
-        return std::nullopt;
-      const std::size_t length = untilNul(*part).size();
-      isWhole = length < part->size();
-      position += length + (isWhole ? 1 : 0);
-    }
-    if(!isWhole)
-      return std::nullopt;
-  }
-  return flags & HeaderCheck ? position + 2 : position;
-}
-
-std::optional<std::uint64_t> zlibData(Reader &in, std::uint64_t offset)
-{
-  // The kind of compression, and flags that make both bytes a multiple of 31. One of them is for data that need a dictionary.
-  const auto header = in.read(offset, 2);
-  if(!header || ((*header)[0] & 0x0F) != 8 || ByteView(*header).be16(0) % 31 != 0 || (*header)[1] & 0x20)
-    return std::nullopt;
-  return offset + 2;
 }
 
 }  // namespace tagcomp

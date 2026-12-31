@@ -53,6 +53,13 @@ constexpr Field FIELDS[] = {
   {"Notes", "COMMENT"},
 };
 
+/// Whether the file is one of gzip, whatever is inside.
+bool isGzip(Reader &in)
+{
+  const auto magic = in.read(0, 2);
+  return magic && ByteView(*magic).contains("\x1F\x8B");
+}
+
 /// VGM, a log of what a program wrote to the sound chips of a console, by itself or compressed with gzip as VGZ.
 class VgmReader final : public FormatReader {
 public:
@@ -60,8 +67,8 @@ public:
 
   bool read() override
   {
-    if(const auto compressed = gzipData(in_))
-      return readCompressed(*compressed);
+    if(isGzip(in_))
+      return readCompressed();
     const auto header = in_.read(0, HEADER_SIZE);
     if(!header || !ByteView(*header).contains(MAGIC))
       return false;
@@ -76,9 +83,9 @@ public:
   }
 
 private:
-  bool readCompressed(std::uint64_t offset)
+  bool readCompressed()
   {
-    Inflater data(in_, offset);
+    Inflater data(in_, 0, Inflater::Form::Gzip);
     const Bytes header = data.read(HEADER_SIZE);
     if(!ByteView(header).contains(MAGIC))
       return false;
@@ -119,8 +126,7 @@ private:
 
 bool isVgm(Reader &in)
 {
-  const auto compressed = gzipData(in);
-  const auto start = compressed ? Inflater(in, *compressed).read(MAGIC.size()) : in.read(0, MAGIC.size());
+  const auto start = isGzip(in) ? Inflater(in, 0, Inflater::Form::Gzip).read(MAGIC.size()) : in.read(0, MAGIC.size());
   return start && ByteView(*start).contains(MAGIC);
 }
 

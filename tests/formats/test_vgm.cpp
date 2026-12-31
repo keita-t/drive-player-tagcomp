@@ -161,9 +161,25 @@ TEST(Vgz, TheHeaderOfGzipCanHaveFields)
   };
   for(const auto &[flags, fields] : headers)
     EXPECT_EQ(TestFile(deflate::gzip(compressed, flags, fields)).summary(), summary()) << flags;
-  EXPECT_FALSE(TestFile(deflate::gzip(compressed, 0x08, name(100000)))) << "no name is that long";
+  EXPECT_EQ(TestFile(deflate::gzip(compressed, 0x08, name(100000))).summary(), summary());
   EXPECT_FALSE(TestFile(deflate::gzip({}, 0x08, Data(100, 'n')).substr(0, 50))) << "a name without an end";
   EXPECT_FALSE(TestFile(deflate::gzip({}, 0x04, le16(50000))));
+}
+
+TEST(Vgz, AFileCanHaveSeveralMembers)
+{
+  const auto member = [](const Data &data, unsigned flags = 0, const Data &fields = {}) { return deflate::gzip(deflate::stored(data, 50), flags, fields); };
+  for(std::size_t at = 0; at <= WHOLE.size(); at += 7)
+    EXPECT_EQ(TestFile(member(WHOLE.substr(0, at)) + member(WHOLE.substr(at), 0x08, Data("name\0", 5))).summary(), summary()) << at;
+  EXPECT_EQ(TestFile(member(WHOLE.substr(0, 10)) + member({}) + member(WHOLE.substr(10, 90)) + member(WHOLE.substr(100)) + zeros(500)).summary(), summary());
+  EXPECT_EQ(TestFile(member(WHOLE.substr(0, 100)) + "x" + member(WHOLE.substr(100))).summary(), Summary().duration(10000)) << "something between them";
+  // What a member repeats has to be in it.
+  const Data second = deflate::gzip(Writer().fixed({deflate::Item(10, 5)}).stored(WHOLE.substr(110), true).data());
+  EXPECT_EQ(TestFile(member(WHOLE.substr(0, 100)) + second).summary(), Summary().duration(10000));
+  Data many;
+  for(int i = 0; i < 20000; ++i)
+    many += member({});
+  EXPECT_EQ(TestFile(member(WHOLE.substr(0, 100)) + many + member(WHOLE.substr(100))).summary(), Summary().duration(10000));
 }
 
 TEST(Vgz, OtherCompressedFilesAreNotRead)

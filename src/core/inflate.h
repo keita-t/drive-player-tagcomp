@@ -36,8 +36,10 @@ private:
   static constexpr std::size_t SHORT_LENGTH = 9;
 
   std::array<Match, std::size_t {1} << SHORT_LENGTH> short_ {};
-  // How many codes there are of every length, and the symbols in the order of their codes.
+  // How many codes there are of every length, the first of them and the index of its symbol, and the symbols in the order of their codes.
   std::array<std::uint16_t, MAX_LENGTH + 1> counts_ {};
+  std::array<std::uint32_t, MAX_LENGTH + 1> firstCode_ {};
+  std::array<std::uint16_t, MAX_LENGTH + 1> firstIndex_ {};
   std::array<std::uint16_t, MAX_SYMBOLS> symbols_ {};
 };
 
@@ -47,8 +49,14 @@ private:
 /// follows can repeat.
 class Inflater {
 public:
-  /// Starts with the compressed data at \p offset of the file.
-  Inflater(Reader &in, std::uint64_t offset);
+  /// What compressed data are wrapped in.
+  enum class Form {
+    Zlib,  ///< RFC 1950
+    Gzip,  ///< RFC 1952: any number of members, whose data follow each other
+  };
+
+  /// Starts with what is at \p offset of the file. There are no bytes if that is not of \p form.
+  Inflater(Reader &in, std::uint64_t offset, Form form);
 
   /// The next \p length bytes, or fewer if the data end before, are damaged or cannot be had.
   Bytes read(std::size_t length);
@@ -57,10 +65,11 @@ public:
   bool skip(std::uint64_t length) { return advance(length, nullptr) == length; }
 
 private:
-  enum class State { BetweenBlocks, InStored, InCompressed, Ended };
+  enum class State { BeforeMember, BetweenBlocks, InStored, InCompressed, Ended };
 
   std::uint64_t advance(std::uint64_t length, Bytes *out);
   void put(std::uint8_t byte, Bytes *out);
+  State startMember();
   State startBlock();
   State endBlock();
   bool readCodes();
@@ -81,7 +90,9 @@ private:
   std::uint64_t bits_ = 0;
   int bitCount_ = 0;
 
-  State state_ = State::BetweenBlocks;
+  const Form form_;
+  State state_ = State::BeforeMember;
+  std::uint64_t memberStart_ = 0;
   bool isLastBlock_ = false;
   std::uint64_t blockStart_ = 0;
   int smallBlocks_ = 0;
@@ -97,12 +108,6 @@ private:
   std::uint64_t produced_ = 0;
   Bytes window_;
 };
-
-/// Where the compressed data of the file start, or nothing if it is no gzip file (RFC 1952).
-std::optional<std::uint64_t> gzipData(Reader &in);
-
-/// Where the compressed data start that are at \p offset in the form of zlib (RFC 1950), or nothing if there are none.
-std::optional<std::uint64_t> zlibData(Reader &in, std::uint64_t offset);
 
 }  // namespace tagcomp
 
