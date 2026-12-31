@@ -2,10 +2,10 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
-## Unreleased
+## 1.1.2
 
-- Files are read faster, above all Ogg files, long texts and FLV files with an index of their keyframes. What the library finds and what it
-  asks a source for stay the same
+- Files are read faster, above all Ogg files, long texts and FLV files with an index of their keyframes. That does not change what the
+  library finds or what it asks a source for
 - The tags of a damaged Ogg file are found when a packet before them, whose beginning is missing, takes more than one page
 
 ## 1.1.1
