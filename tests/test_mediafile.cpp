@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "support/matroska.h"
-#include "support/riff.h"
+#include "support/formats/matroska.h"
+#include "support/formats/riff.h"
 #include "support/samples.h"
 #include "support/testfile.h"
 
@@ -29,7 +29,7 @@ struct Sample {
 Summary fields() { return Summary().title("Sample title").artist("Sample artist").album("Sample album").genre("Sample genre").year(2019).track(3); }
 Summary allFields() { return fields().albumArtist("Sample album artist").disc(1); }
 
-/// What tests/data/generate.sh has written, as far as FFmpeg can write it into the format.
+/// What tests/data/generate.sh has written, as far as FFmpeg can write it into the format. The TwinVQ file has the tags of a real one.
 const std::vector<Sample> &expectations()
 {
   using tagcomp::Format;
@@ -49,6 +49,13 @@ const std::vector<Sample> &expectations()
     {"sample.caf", Format::Caf, allFields().duration(1000)},
     {"sample.flv", Format::Flv, allFields().duration(1000)},
     {"sample.rm", Format::RealMedia, Summary().title("Sample title").duration(1000)},
+    {"sample.w64", Format::Wave64, Summary().duration(1000)},
+    {"sample.rmi", Format::RiffMidi, Summary().title("Sample title").artist("Sample artist").album("Sample album").genre("Sample genre").year(2019).duration(1000)},
+    {"sample.gym", Format::Gym, Summary().title("Sample title").album("Sample album").duration(1000)},
+    {"sample.vgm", Format::Vgm, Summary().title("Sample title").artist("Sample artist").album("Sample album").year(2019).duration(1000)},
+    {"sample.vgz", Format::Vgm, Summary().title("Sample title").artist("Sample artist").album("Sample album").year(2019).duration(1000)},
+    {"sample.tak", Format::Tak, allFields().duration(126746)},
+    {"sample.vqf", Format::TwinVq, Summary().title("Achterbahn").artist("Bl\u00FCmchen").duration(1000)},
   };
   return all;
 }
@@ -179,7 +186,8 @@ TEST(MediaFile, TheFormatIsKnownFromTheStart)
     const Data data = samples::read(expected.name);
     RecordingSource source(data);
     EXPECT_EQ(tagcomp::detectFormat(source), expected.format) << expected.name;
-    EXPECT_LE(source.bytesRead(), 16U);
+    // What a compressed file is only shows when its start is decompressed.
+    EXPECT_LE(source.bytesRead(), expected.name == "sample.vgz" ? data.size() : 16U) << expected.name;
   }
   const Data other = "This is a text.";
   RecordingSource source(other);
@@ -231,9 +239,9 @@ TEST(MediaFile, FormatsAndTagFormsHaveNames)
   EXPECT_EQ(tagcomp::nameOf(tagcomp::Format::RealMedia), "RealMedia");
   EXPECT_EQ(tagcomp::nameOf(tagcomp::TagForm::ItunesItems), "iTunes item list");
   std::set<std::string_view> names;
-  for(int i = 0; i <= static_cast<int>(tagcomp::Format::Midi); ++i)
+  for(int i = 0; i <= static_cast<int>(tagcomp::Format::Vgm); ++i)
     EXPECT_TRUE(names.insert(tagcomp::nameOf(static_cast<tagcomp::Format>(i))).second) << i;
-  for(int i = 0; i <= static_cast<int>(tagcomp::TagForm::MidiEvents); ++i)
+  for(int i = 0; i <= static_cast<int>(tagcomp::TagForm::Gd3); ++i)
     EXPECT_TRUE(names.insert(tagcomp::nameOf(static_cast<tagcomp::TagForm>(i))).second) << i;
   EXPECT_EQ(names.count(""), 0U);
   EXPECT_EQ(tagcomp::nameOf(static_cast<tagcomp::Format>(1000)), "") << "a program can have been built for a later version";

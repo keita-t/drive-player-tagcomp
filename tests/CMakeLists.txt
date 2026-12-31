@@ -18,26 +18,48 @@ if(NOT GTest_FOUND)
 endif()
 
 add_executable(tagcomp-tests
-  support/asf.h
+  formats/test_asf.cpp
+  formats/test_caf.cpp
+  formats/test_flv.cpp
+  formats/test_gym.cpp
+  formats/test_matroska.cpp
+  formats/test_midi.cpp
+  formats/test_mp4.cpp
+  formats/test_ogg.cpp
+  formats/test_oma.cpp
+  formats/test_realmedia.cpp
+  formats/test_riff.cpp
+  formats/test_riffmidi.cpp
+  formats/test_tak.cpp
+  formats/test_vgm.cpp
+  formats/test_vqf.cpp
+  formats/test_wave64.cpp
   support/bytes.h
-  support/id3.h
-  support/matroska.h
-  support/mp4.h
-  support/ogg.h
-  support/others.h
+  support/deflate.h
+  support/formats/asf.h
+  support/formats/caf.h
+  support/formats/flv.h
+  support/formats/gym.h
+  support/formats/matroska.h
+  support/formats/midi.h
+  support/formats/mp4.h
+  support/formats/ogg.h
+  support/formats/oma.h
+  support/formats/realmedia.h
+  support/formats/riff.h
+  support/formats/tak.h
+  support/formats/vgm.h
+  support/formats/vqf.h
+  support/formats/wave64.h
   support/promises.h
-  support/riff.h
   support/samples.h
+  support/tagforms/apev2.h
+  support/tagforms/id3.h
   support/testfile.h
-  test_asf.cpp
+  tagforms/test_apev2.cpp
+  tagforms/test_id3v2.cpp
   test_damaged.cpp
-  test_id3v2.cpp
-  test_matroska.cpp
-  test_mediafile.cpp
-  test_mp4.cpp
-  test_ogg.cpp
-  test_others.cpp
-  test_riff.cpp)
+  test_mediafile.cpp)
 set_target_properties(tagcomp-tests PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(tagcomp-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(tagcomp-tests PRIVATE

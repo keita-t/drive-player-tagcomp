@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "formats/formatreader.h"
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+
+namespace tagcomp {
+
+FormatReader::~FormatReader() = default;
+
+std::optional<Picture> FormatReader::nextPicture()
+{
+  if(pictures_.empty())
+    return std::nullopt;
+  Picture next = std::move(pictures_.front());
+  pictures_.pop_front();
+  return next;
+}
+
+void FormatReader::setDuration(double milliseconds)
+{
+  // 2^53 is where a double stops telling whole numbers apart, and far beyond any real length.
+  if(!(milliseconds > 0) || milliseconds > 9007199254740992.0)
+    return;
+  if(const auto rounded = std::llround(milliseconds); rounded > 0)
+    duration_ = std::chrono::milliseconds(rounded);
+}
+
+std::string utcTime(std::int64_t seconds)
+{
+  if(seconds < 0 || seconds > 253402300799)
+    return {};
+  const std::int64_t days = seconds / 86400;
+  const std::int64_t time = seconds % 86400;
+  // The date of a day number in the proleptic Gregorian calendar, counted in 400-year eras from March 1st of
+  // year 0 (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+  const std::int64_t z = days + 719468;
+  const std::int64_t era = z / 146097;
+  const std::int64_t dayOfEra = z - era * 146097;
+  const std::int64_t yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+  const std::int64_t dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+  const std::int64_t shiftedMonth = (5 * dayOfYear + 2) / 153;
+  const int day = static_cast<int>(dayOfYear - (153 * shiftedMonth + 2) / 5 + 1);
+  const int month = static_cast<int>(shiftedMonth < 10 ? shiftedMonth + 3 : shiftedMonth - 9);
+  const int year = static_cast<int>(yearOfEra + era * 400 + (month <= 2 ? 1 : 0));
+
+  std::array<char, 64> out {};
+  const int length = std::snprintf(out.data(), out.size(), "%04d-%02d-%02dT%02d:%02d:%02dZ", year, month, day,
+                                   static_cast<int>(time / 3600), static_cast<int>(time / 60 % 60), static_cast<int>(time % 60));
+  return {out.data(), static_cast<std::size_t>(length)};
+}
+
+}  // namespace tagcomp

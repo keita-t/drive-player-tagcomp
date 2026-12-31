@@ -2,6 +2,19 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
+## Unreleased
+
+- More formats are read. `Format` and `TagForm` have new values for them, behind the ones that were there:
+  - Wave64 (`.w64`): what is read of a WAV file, and the summary list
+  - MIDI files in RIFF (`.rmi`): the tags and the length of the MIDI file, and the `INFO` list
+  - TAK (`.tak`): APEv2 tags with their pictures
+  - TwinVQ (`.vqf`): the title, the author, the comment and the other texts of the header
+  - VGM (`.vgm`, `.vgz`): GD3 tags. The library undoes the compression of gzip itself and still needs nothing but the standard library
+  - GYM (`.gym`): the texts of the header
+- The length of a compressed RF64 file is right when it has more samples than fit into 32 bits
+- `detectFormat()` reads about 1 KiB of a file that gzip has compressed, and 4 KiB at most, to see whether it is a VGM file. For all others
+  it takes 16 bytes, as before
+
 ## 1.1.2
 
 - Files are read faster, above all Ogg files, long texts and FLV files with an index of their keyframes. That does not change what the

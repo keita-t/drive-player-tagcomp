@@ -16,8 +16,8 @@ namespace tagcomp {
 enum class TagForm {
   MatroskaTags,          ///< Matroska: the simple tags of a \c Tags element
   MatroskaInfo,          ///< Matroska: the segment's own information, such as its title
-  RiffInfo,              ///< WAV, AVI: a \c LIST / \c INFO chunk
-  Id3v2,                 ///< WAV, MP4, OMA: an embedded ID3v2 tag
+  RiffInfo,              ///< WAV, Wave64, AVI, RIFF MIDI: a \c LIST / \c INFO chunk
+  Id3v2,                 ///< WAV, Wave64, MP4, OMA: an embedded ID3v2 tag
   AsfContentDescription, ///< ASF: the Content Description Object
   AsfAttributes,         ///< ASF: the attributes of the Extended Content Description and Metadata Objects
   AsfFileProperties,     ///< ASF: the File Properties Object
@@ -30,7 +30,12 @@ enum class TagForm {
   CafInformation,        ///< CAF: the information chunk
   FlvMetadata,           ///< FLV: the properties of \c onMetaData
   RealMediaContent,      ///< RealMedia: the content description chunk
-  MidiEvents,            ///< MIDI: text events
+  MidiEvents,            ///< MIDI, RIFF MIDI: text events
+  Wave64Summary,         ///< Wave64: the summary list
+  Apev2,                 ///< TAK: an APE tag
+  VqfChunks,             ///< TwinVQ: the chunks in front of the audio
+  GymHeader,             ///< GYM: the texts of the header
+  Gd3,                   ///< VGM: a GD3 tag
 };
 
 /// A name for \p form that can be shown to a user, such as "iTunes item list".

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "text.h"
+#include "core/text.h"
 
 namespace tagcomp {
 
@@ -28,6 +28,11 @@ std::string_view nameOf(TagForm form)
   case TagForm::FlvMetadata: return "FLV metadata";
   case TagForm::RealMediaContent: return "RealMedia content description";
   case TagForm::MidiEvents: return "MIDI events";
+  case TagForm::Wave64Summary: return "Wave64 summary list";
+  case TagForm::Apev2: return "APEv2";
+  case TagForm::VqfChunks: return "TwinVQ header";
+  case TagForm::GymHeader: return "GYM header";
+  case TagForm::Gd3: return "GD3";
   }
   return "";
 }

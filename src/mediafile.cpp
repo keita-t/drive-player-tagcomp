@@ -6,9 +6,11 @@
 #include <string_view>
 #include <utility>
 
-#include "bytes.h"
-#include "formatreader.h"
-#include "reader.h"
+#include "core/bytes.h"
+#include "core/reader.h"
+#include "core/text.h"
+#include "formats/formatreader.h"
+#include "formats/vgm.h"
 
 namespace tagcomp {
 
@@ -26,6 +28,10 @@ std::optional<Format> formatOf(ByteView start)
     return Format::Wave;
   if(start.contains("RIFF"sv) && start.contains("AVI "sv, 8))
     return Format::Avi;
+  if(start.contains("RIFF"sv) && start.contains("RMID"sv, 8))
+    return Format::RiffMidi;
+  if(start.contains("riff\x2E\x91\xCF\x11\xA5\xD6\x28\xDB\x04\xC1\x00\x00"sv))
+    return Format::Wave64;
   if(start.contains("\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C"sv))
     return Format::Asf;
   if(start.contains("OggS\0"sv))
@@ -40,6 +46,16 @@ std::optional<Format> formatOf(ByteView start)
     return Format::Oma;
   if(start.contains("MThd"sv))
     return Format::Midi;
+  if(start.contains("tBaK"sv))
+    return Format::Tak;
+  // The version behind the magic, which is a word, has eight digits.
+  if(start.contains("TWIN"sv) && start.has(4, 8) && hasOnlyDigits(start.sub(4, 8).chars()))
+    return Format::TwinVq;
+  if(start.contains("GYMX"sv))
+    return Format::Gym;
+  // The second is a file of gzip, which can have anything inside. The reader finds out.
+  if(start.contains("Vgm "sv) || start.contains("\x1F\x8B\x08"sv))
+    return Format::Vgm;
   // The kinds of box a file of the MP4 family starts with. Only newer ones start with the box that says so.
   for(const std::string_view box : {"ftyp"sv, "moov"sv, "mdat"sv, "free"sv, "skip"sv, "wide"sv, "pnot"sv, "uuid"sv}) {
     if(start.contains(box, 4))
@@ -59,7 +75,13 @@ std::unique_ptr<FormatReader> makeReader(Format format, Reader &in)
   switch(format) {
   case Format::Matroska: return makeMatroskaReader(in);
   case Format::Wave:
-  case Format::Avi: return makeRiffReader(in);
+  case Format::Avi:
+  case Format::Wave64:
+  case Format::RiffMidi: return makeRiffReader(in);
+  case Format::Tak: return makeTakReader(in);
+  case Format::TwinVq: return makeVqfReader(in);
+  case Format::Gym: return makeGymReader(in);
+  case Format::Vgm: return makeVgmReader(in);
   case Format::Asf: return makeAsfReader(in);
   case Format::Ogg: return makeOggReader(in);
   case Format::Mp4: return makeMp4Reader(in);
@@ -88,6 +110,12 @@ std::string_view nameOf(Format format)
   case Format::RealMedia: return "RealMedia";
   case Format::Oma: return "OpenMG audio";
   case Format::Midi: return "MIDI";
+  case Format::Wave64: return "Wave64";
+  case Format::RiffMidi: return "RIFF MIDI";
+  case Format::Tak: return "TAK";
+  case Format::TwinVq: return "TwinVQ";
+  case Format::Gym: return "GYM";
+  case Format::Vgm: return "VGM";
   }
   return "";
 }
@@ -97,7 +125,8 @@ std::optional<Format> detectFormat(Source &source)
   Options options;
   options.readSize = MAGIC_SIZE;
   Reader in(source, options);
-  return formatIn(in);
+  const auto format = formatIn(in);
+  return format == Format::Vgm && !isVgm(in) ? std::nullopt : format;
 }
 
 class MediaFile::Implementation {

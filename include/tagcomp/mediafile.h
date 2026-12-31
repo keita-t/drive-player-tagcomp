@@ -32,13 +32,21 @@ enum class Format {
   RealMedia,  ///< RealMedia (.rm, .rmvb, .ra)
   Oma,        ///< OpenMG audio (.oma, .aa3)
   Midi,       ///< Standard MIDI Files (.mid, .midi, .kar)
+  Wave64,     ///< Sony Wave64 (.w64)
+  RiffMidi,   ///< Standard MIDI Files in RIFF (.rmi)
+  Tak,        ///< TAK (.tak)
+  TwinVq,     ///< TwinVQ, also known as SoundVQ (.vqf)
+  Gym,        ///< GYM with a header (.gym)
+  Vgm,        ///< VGM, by itself or compressed with gzip (.vgm, .vgz)
 };
 
 /// A name for \p format that can be shown to a user, such as "Matroska".
 TAGCOMP_EXPORT std::string_view nameOf(Format format);
 
 /// The format \p source has according to its first bytes, or nothing if the library does not read it.
-/// This only looks at the beginning: a damaged file can still fail to open.
+/// This only looks at the beginning: a damaged file can still fail to open. That takes 16 bytes. Of a
+/// compressed file it takes about 1 KiB, and never more than 4 KiB: one that does not show by then what is
+/// inside has no format here, even if it can be opened.
 TAGCOMP_EXPORT std::optional<Format> detectFormat(Source &source);
 
 /// How a file is read. The defaults suit local files as well as files behind a network.

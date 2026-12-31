@@ -43,6 +43,7 @@ The library only reads. It has no function that writes to a file.
 | Matroska, WebM | Tags at every level, the title and date of the segment | Attached images | Segment information |
 | MP4, M4A, QuickTime, 3GPP | iTunes item list, QuickTime metadata and user data, 3GPP assets, ID3v2 | `covr` items, ID3v2 | Movie header, unless the file is fragmented |
 | WAV, RF64, BW64 | ID3v2, `INFO` list | ID3v2 | Size of the audio |
+| Wave64 (W64) | ID3v2, `INFO` list, summary list | ID3v2 | Size of the audio |
 | AVI | `INFO` list | | Video stream |
 | ASF (WMA, WMV) | Content description, attributes of the file | `WM/Picture` | File properties |
 | Ogg with Theora, Ogg Media, Vorbis, Opus, FLAC or Speex | Vorbis comments of every stream | `METADATA_BLOCK_PICTURE` | Last page of each stream |
@@ -50,10 +51,18 @@ The library only reads. It has no function that writes to a file.
 | Flash Video | `onMetaData` | | `onMetaData` |
 | RealMedia | Content description | | File properties |
 | OpenMG audio (OMA) | ID3v2 | ID3v2 | Size of the audio |
+| TAK | APEv2 | APEv2 | Stream information |
+| TwinVQ (VQF) | Chunks of the header | | Size of the audio |
 | Standard MIDI File | Name, copyright and text of the first track | | Events and changes of the tempo |
+| MIDI in RIFF (RMI) | `INFO` list, those of the MIDI file | | That of the MIDI file |
+| VGM, VGZ | GD3 | | Number of samples |
+| GYM with a header | Texts of the header | | Events |
 
 The format is recognised by the first bytes of a file, never by its name; `tagcomp::detectFormat()` tells it without
-reading more.
+reading more. Only a VGZ file takes about 1 KiB, and 4 KiB at most, because any file can be inside one that gzip has compressed.
+
+Of music for consoles, the name of the game is the `ALBUM`. A GD3 tag has names twice, in English and as they were
+originally; `text()` gives the English one, or the other if it is alone, and both are in the list.
 
 ## Tags
 
@@ -101,7 +110,8 @@ The source has to outlive the file, unless `open()` gets it as a `std::unique_pt
 
 The library is made for slow sources. It skips the media, joins small reads into ones of `Options::readSize` (64 KiB),
 never asks for the same byte twice, and looks for pictures only when you ask for them. Images are not kept: `readPicture()`
-can read the same one again each time you call it. A typical file takes one to five reads. A source can also give up:
+can read the same one again each time you call it. A typical file takes one to five reads. MIDI and GYM files are read whole,
+because that is the only way to know their length, and VGZ files up to their tag, which is mostly at the end. A source can also give up:
 once `read()` has returned false, it is not asked again, `isComplete()` is false, and everything found by then is there.
 Only the length can be wrong in that case.
 
@@ -122,6 +132,7 @@ have them.
 - Properties of the audio and video, such as the sample rate
 - The length of a fragmented MP4 file. What such a file states can be the length of a part of it
 - Compressed and encrypted frames of an ID3v2 tag
+- GYM files without a header, which have no tags and cannot be told from other files
 - Text in a code page the file does not name. Where a format leaves the encoding open, text is UTF-8 or else Latin-1
 - FLAC, MP3 and other files that are not in one of the containers above. [TagLib](https://taglib.org) reads those, and
   its property names are the ones used here, so that the two can be used side by side. tagcomp is not a part of TagLib and

@@ -46,7 +46,8 @@ struct Picture {
 
   std::string description;
 
-  /// The name of the attached file, for formats that attach pictures as files (Matroska).
+  /// The name of the attached file, for formats that attach pictures as files (Matroska) or keep
+  /// the name of the one they had (APE tags).
   std::string fileName;
 
   /// The size of the image in bytes.

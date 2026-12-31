@@ -35,32 +35,46 @@ set(TAGCOMP_PUBLIC_HEADERS
 
 add_library(tagcomp
   ${TAGCOMP_PUBLIC_HEADERS}
-  src/asf.cpp
-  src/bytes.h
-  src/caf.cpp
-  src/flv.cpp
-  src/formatreader.cpp
-  src/formatreader.h
-  src/id3v2.cpp
-  src/id3v2.h
-  src/matroska.cpp
+  src/core/bytes.h
+  src/core/inflate.cpp
+  src/core/inflate.h
+  src/core/names.cpp
+  src/core/names.h
+  src/core/picture.cpp
+  src/core/picture.h
+  src/core/reader.cpp
+  src/core/reader.h
+  src/core/tagblock.cpp
+  src/core/tagblock.h
+  src/core/text.cpp
+  src/core/text.h
+  src/formats/asf.cpp
+  src/formats/caf.cpp
+  src/formats/flv.cpp
+  src/formats/formatreader.cpp
+  src/formats/formatreader.h
+  src/formats/gym.cpp
+  src/formats/matroska.cpp
+  src/formats/midi.cpp
+  src/formats/midi.h
+  src/formats/mp4.cpp
+  src/formats/ogg.cpp
+  src/formats/oma.cpp
+  src/formats/realmedia.cpp
+  src/formats/riff.cpp
+  src/formats/tak.cpp
+  src/formats/vgm.cpp
+  src/formats/vgm.h
+  src/formats/vqf.cpp
+  src/tagforms/apev2.cpp
+  src/tagforms/apev2.h
+  src/tagforms/id3v2.cpp
+  src/tagforms/id3v2.h
+  src/tagforms/vorbiscomment.cpp
+  src/tagforms/vorbiscomment.h
   src/mediafile.cpp
-  src/midi.cpp
-  src/mp4.cpp
-  src/names.cpp
-  src/names.h
-  src/ogg.cpp
-  src/oma.cpp
-  src/reader.cpp
-  src/reader.h
-  src/realmedia.cpp
-  src/riff.cpp
   src/source.cpp
-  src/tags.cpp
-  src/text.cpp
-  src/text.h
-  src/vorbiscomment.cpp
-  src/vorbiscomment.h)
+  src/tags.cpp)
 add_library(tagcomp::tagcomp ALIAS tagcomp)
 
 target_compile_features(tagcomp PUBLIC cxx_std_17)
@@ -68,6 +82,7 @@ target_include_directories(tagcomp PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_include_directories(tagcomp PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(tagcomp PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_VISIBILITY_PRESET hidden

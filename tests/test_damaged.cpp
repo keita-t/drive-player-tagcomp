@@ -7,15 +7,16 @@
 #include <string>
 #include <vector>
 
-#include "support/asf.h"
-#include "support/id3.h"
-#include "support/matroska.h"
-#include "support/mp4.h"
-#include "support/ogg.h"
-#include "support/others.h"
+#include "support/formats/asf.h"
+#include "support/formats/matroska.h"
+#include "support/formats/midi.h"
+#include "support/formats/mp4.h"
+#include "support/formats/ogg.h"
+#include "support/formats/oma.h"
+#include "support/formats/riff.h"
 #include "support/promises.h"
-#include "support/riff.h"
 #include "support/samples.h"
+#include "support/tagforms/id3.h"
 
 using namespace build;
 
@@ -23,7 +24,8 @@ namespace {
 
 const std::vector<std::string> NAMES {
   "sample.mka", "sample.webm", "sample.wav", "sample.avi", "sample.wma", "sample.ogv", "sample.m4a", "sample.mp4", "sample.mov", "sample-keys.mov",
-  "sample.3gp", "sample-fragmented.m4a", "sample.caf", "sample.flv", "sample.rm", "sample.mid", "sample.oma",
+  "sample.3gp", "sample-fragmented.m4a", "sample.caf", "sample.flv", "sample.rm", "sample.mid", "sample.oma", "sample.w64", "sample.rmi", "sample.gym",
+  "sample.vgm", "sample.vgz", "sample.tak", "sample.vqf",
 };
 
 tagcomp::Options small()
@@ -34,7 +36,7 @@ tagcomp::Options small()
   return options;
 }
 
-/// The samples of FFmpeg, and files of the formats it does not write.
+/// The samples, and files of the formats there is none of.
 class Damaged : public testing::TestWithParam<std::string> {
 protected:
   Data data()

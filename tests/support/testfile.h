@@ -17,7 +17,7 @@
 
 #include <tagcomp/tagcomp.h>
 
-#include "bytes.h"
+#include "support/bytes.h"
 
 /// What most programs want to know of a file, to compare all of it at once: a test that only looks at the title would not notice an
 /// artist that is not in the file.
