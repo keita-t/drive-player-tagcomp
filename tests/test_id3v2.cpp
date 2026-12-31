@@ -162,6 +162,25 @@ TEST(Id3v2, UnsynchronisationIsUndone)
   EXPECT_EQ(single.cover(), image);
 }
 
+TEST(Id3v2, EveryPictureOfAnUnsynchronisedTagIsRead)
+{
+  // Two zeros behind an FF, of which one belongs to the image, and an FF at the end.
+  const std::vector<Data> images {bytes({0xFF, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x01}), Data(1000, '\xFF'), "image" + byte(0xFF)};
+  Data frames;
+  for(const Data &image : images)
+    frames += picture(3, 4, image);
+  TagOptions options;
+  options.flags = 0x80;
+  TestFile file(wavWith(tag(3, unsynchronised(frames), options)));
+  const std::vector<tagcomp::Picture> pictures = file.media->pictures();
+  ASSERT_EQ(pictures.size(), images.size());
+  for(std::size_t i = 0; i < images.size(); ++i) {
+    EXPECT_EQ(pictures[i].size, images[i].size());
+    EXPECT_EQ(file.image(pictures[i]), images[i]) << i;
+    EXPECT_EQ(file.image(pictures[i]), images[i]) << "a second time";
+  }
+}
+
 TEST(Id3v2, TextThatIsTooLargeIsAbsentHoweverItIsWritten)
 {
   tagcomp::Options limited;
