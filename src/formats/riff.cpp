@@ -162,6 +162,9 @@ public:
     const std::string_view form = nameAt(bytes, 8);
     if(form == "WAVE" && (magic == "RIFF" || magic == "RF64" || magic == "BW64")) {
       walk(in_.size(), magic != "RIFF");
+      // BW64 has nothing there but a dummy, which is to be ignored (ITU-R BS.2088).
+      if(magic == "BW64")
+        longSampleCount_ = 0;
       readWave();
       return true;
     }
@@ -325,7 +328,7 @@ private:
   }
 
   /// The number of samples according to the data of a fact chunk, or 0 if they do not tell. It has 64 bits in Wave64 and 32 elsewhere. If
-  /// it does not fit into those, the long forms have it with the size of the data.
+  /// it does not fit into those, RF64 has it with the size of the data.
   std::uint64_t samplesIn(ByteView fact) const
   {
     if(isWave64_ && fact.has(0, 8))

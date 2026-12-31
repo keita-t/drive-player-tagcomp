@@ -11,7 +11,7 @@ The versions follow [Semantic Versioning](https://semver.org). The interface is 
   - TwinVQ (`.vqf`): the title, the author, the comment and the other texts of the header
   - VGM (`.vgm`, `.vgz`): GD3 tags. The library undoes the compression of gzip itself and still needs nothing but the standard library
   - GYM (`.gym`): the texts of the header
-- The length of a compressed RF64 or BW64 file is right when it has more samples than fit into 32 bits
+- The length of a compressed RF64 file is right when it has more samples than fit into 32 bits
 - `detectFormat()` reads about 1 KiB of a file that gzip has compressed, to see whether it is a VGM file. For all others it takes 16 bytes,
   as before
 
