@@ -21,6 +21,7 @@ add_executable(tagcomp-tests
   formats/test_asf.cpp
   formats/test_caf.cpp
   formats/test_flv.cpp
+  formats/test_gym.cpp
   formats/test_matroska.cpp
   formats/test_midi.cpp
   formats/test_mp4.cpp
@@ -30,12 +31,15 @@ add_executable(tagcomp-tests
   formats/test_riff.cpp
   formats/test_riffmidi.cpp
   formats/test_tak.cpp
+  formats/test_vgm.cpp
   formats/test_vqf.cpp
   formats/test_wave64.cpp
   support/bytes.h
+  support/deflate.h
   support/formats/asf.h
   support/formats/caf.h
   support/formats/flv.h
+  support/formats/gym.h
   support/formats/matroska.h
   support/formats/midi.h
   support/formats/mp4.h
@@ -44,6 +48,7 @@ add_executable(tagcomp-tests
   support/formats/realmedia.h
   support/formats/riff.h
   support/formats/tak.h
+  support/formats/vgm.h
   support/formats/vqf.h
   support/formats/wave64.h
   support/promises.h

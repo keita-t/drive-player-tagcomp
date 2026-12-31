@@ -31,6 +31,8 @@ std::string_view nameOf(TagForm form)
   case TagForm::Wave64Summary: return "Wave64 summary list";
   case TagForm::Apev2: return "APEv2";
   case TagForm::VqfChunks: return "TwinVQ header";
+  case TagForm::GymHeader: return "GYM header";
+  case TagForm::Gd3: return "GD3";
   }
   return "";
 }

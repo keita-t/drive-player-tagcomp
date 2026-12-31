@@ -65,6 +65,7 @@ std::string utcTime(std::int64_t seconds);
 std::unique_ptr<FormatReader> makeAsfReader(Reader &in);
 std::unique_ptr<FormatReader> makeCafReader(Reader &in);
 std::unique_ptr<FormatReader> makeFlvReader(Reader &in);
+std::unique_ptr<FormatReader> makeGymReader(Reader &in);
 std::unique_ptr<FormatReader> makeMatroskaReader(Reader &in);
 std::unique_ptr<FormatReader> makeMidiReader(Reader &in);
 std::unique_ptr<FormatReader> makeMp4Reader(Reader &in);
@@ -73,6 +74,7 @@ std::unique_ptr<FormatReader> makeOmaReader(Reader &in);
 std::unique_ptr<FormatReader> makeRealMediaReader(Reader &in);
 std::unique_ptr<FormatReader> makeRiffReader(Reader &in);
 std::unique_ptr<FormatReader> makeTakReader(Reader &in);
+std::unique_ptr<FormatReader> makeVgmReader(Reader &in);
 std::unique_ptr<FormatReader> makeVqfReader(Reader &in);
 
 }  // namespace tagcomp

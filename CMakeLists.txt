@@ -36,6 +36,8 @@ set(TAGCOMP_PUBLIC_HEADERS
 add_library(tagcomp
   ${TAGCOMP_PUBLIC_HEADERS}
   src/core/bytes.h
+  src/core/inflate.cpp
+  src/core/inflate.h
   src/core/names.cpp
   src/core/names.h
   src/core/picture.cpp
@@ -51,6 +53,7 @@ add_library(tagcomp
   src/formats/flv.cpp
   src/formats/formatreader.cpp
   src/formats/formatreader.h
+  src/formats/gym.cpp
   src/formats/matroska.cpp
   src/formats/midi.cpp
   src/formats/midi.h
@@ -60,6 +63,8 @@ add_library(tagcomp
   src/formats/realmedia.cpp
   src/formats/riff.cpp
   src/formats/tak.cpp
+  src/formats/vgm.cpp
+  src/formats/vgm.h
   src/formats/vqf.cpp
   src/tagforms/apev2.cpp
   src/tagforms/apev2.h
