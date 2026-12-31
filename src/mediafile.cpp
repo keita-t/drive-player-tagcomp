@@ -26,6 +26,10 @@ std::optional<Format> formatOf(ByteView start)
     return Format::Wave;
   if(start.contains("RIFF"sv) && start.contains("AVI "sv, 8))
     return Format::Avi;
+  if(start.contains("RIFF"sv) && start.contains("RMID"sv, 8))
+    return Format::RiffMidi;
+  if(start.contains("riff\x2E\x91\xCF\x11\xA5\xD6\x28\xDB\x04\xC1\x00\x00"sv))
+    return Format::Wave64;
   if(start.contains("\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C"sv))
     return Format::Asf;
   if(start.contains("OggS\0"sv))
@@ -59,7 +63,9 @@ std::unique_ptr<FormatReader> makeReader(Format format, Reader &in)
   switch(format) {
   case Format::Matroska: return makeMatroskaReader(in);
   case Format::Wave:
-  case Format::Avi: return makeRiffReader(in);
+  case Format::Avi:
+  case Format::Wave64:
+  case Format::RiffMidi: return makeRiffReader(in);
   case Format::Asf: return makeAsfReader(in);
   case Format::Ogg: return makeOggReader(in);
   case Format::Mp4: return makeMp4Reader(in);
@@ -88,6 +94,8 @@ std::string_view nameOf(Format format)
   case Format::RealMedia: return "RealMedia";
   case Format::Oma: return "OpenMG audio";
   case Format::Midi: return "MIDI";
+  case Format::Wave64: return "Wave64";
+  case Format::RiffMidi: return "RIFF MIDI";
   }
   return "";
 }

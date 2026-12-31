@@ -2,16 +2,20 @@
 #include <algorithm>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "core/text.h"
 #include "formats/formatreader.h"
+#include "formats/midi.h"
 #include "tagforms/id3v2.h"
 
 namespace tagcomp {
 
 namespace {
+
+using namespace std::literals;
 
 // A name of four characters and a 32-bit little-endian size.
 constexpr std::size_t HEADER_SIZE = 8;
@@ -24,6 +28,21 @@ constexpr std::size_t MAX_CHUNKS = 64;
 
 // The first chunk inside the RIFF chunk, after the header of that and the form type.
 constexpr std::uint64_t FIRST_CHUNK = 12;
+
+/// The names of Wave64, which are GUIDs. Most of them start with a name of RIFF in small letters and go on with the same bytes.
+namespace wave64 {
+  constexpr std::size_t NAME_SIZE = 16;
+  constexpr std::string_view RIFF = "riff\x2E\x91\xCF\x11\xA5\xD6\x28\xDB\x04\xC1\x00\x00"sv;
+  constexpr std::string_view LIST = "list\x2F\x91\xCF\x11\xA5\xD6\x28\xDB\x04\xC1\x00\x00"sv;
+  constexpr std::string_view WAVE = "wave\xF3\xAC\xD3\x11\x8C\xD1\x00\xC0\x4F\x8E\xDB\x8A"sv;
+  constexpr std::string_view SUMMARY_LIST = "\xBC\x94\x5F\x92\x5A\x52\xD2\x11\x86\xDC\x00\xC0\x4F\x8E\xDB\x8A"sv;
+
+  // A name and a 64-bit size, which counts these as well.
+  constexpr std::uint64_t HEADER_SIZE = NAME_SIZE + 8;
+  // The first chunk behind the header of the file and the form type, which is a GUID too.
+  constexpr std::uint64_t FIRST_CHUNK = HEADER_SIZE + NAME_SIZE;
+  constexpr std::uint64_t ALIGNMENT = 8;
+}
 
 constexpr CodedName INFO_FIELDS[] = {
   {"INAM", "TITLE"},
@@ -55,6 +74,14 @@ std::string_view nameAt(ByteView bytes, std::size_t offset)
   return name.size() == 4 && printable ? name.chars() : std::string_view();
 }
 
+/// What the chunk of Wave64 with the GUID \p name is called in RIFF, or \p name itself if RIFF has no such chunk.
+std::string_view riffName(ByteView name)
+{
+  if(name.contains(wave64::LIST))
+    return "LIST";
+  return name.contains(wave64::WAVE.substr(4), 4) && !nameAt(name, 0).empty() ? nameAt(name, 0) : name.chars();
+}
+
 /// A chunk of the file. The size it states can be more than the file has.
 struct Chunk {
   std::string name;
@@ -69,6 +96,24 @@ struct Child {
 
   /// The type of a list, which its data start with.
   std::string_view listType() const { return name == "LIST" ? nameAt(data, 0) : std::string_view(); }
+};
+
+/// Adds the fields of a list whose names are those of INFO.
+class FieldList {
+public:
+  FieldList(FoundTags &tags, TagForm form, int block) : block_(tags, form, block) {}
+
+  void add(std::string_view name, std::string_view text)
+  {
+    const std::string value = trimmed(text);
+    // The first of several fields with the same name counts.
+    if(!value.empty() && seen_.insert(std::string(name)).second)
+      block_.add(knownName(INFO_FIELDS, name), name, value);
+  }
+
+private:
+  TagBlock block_;
+  std::set<std::string> seen_;
 };
 
 /// Where the chunk after one of \p size bytes that ends at \p end starts. A chunk of odd size is followed by a zero;
@@ -97,9 +142,9 @@ std::vector<Child> childrenOf(ByteView list)
   return children;
 }
 
-/// WAV, with its long forms RF64 and BW64, and AVI.
+/// WAV, with its long forms RF64, BW64 and Wave64, AVI, and MIDI files in RIFF.
 ///
-/// Both are one RIFF chunk with a flat list of chunks in it. The reader walks the list by the headers of the
+/// All are one RIFF chunk with a flat list of chunks in it. The reader walks the list by the headers of the
 /// chunks, past the audio or video, and reads the ones that hold metadata wherever they are.
 class RiffReader final : public FormatReader {
 public:
@@ -111,10 +156,17 @@ public:
     if(!header)
       return false;
     const ByteView bytes(*header);
+    if(bytes.contains(wave64::RIFF.substr(0, FIRST_CHUNK)))
+      return readWave64();
     const std::string_view magic = nameAt(bytes, 0);
     const std::string_view form = nameAt(bytes, 8);
     if(form == "WAVE" && (magic == "RIFF" || magic == "RF64" || magic == "BW64")) {
-      readWave(magic != "RIFF");
+      walk(in_.size(), magic != "RIFF");
+      readWave();
+      return true;
+    }
+    if(form == "RMID" && magic == "RIFF") {
+      readRiffMidi();
       return true;
     }
     if(form == "AVI " && magic == "RIFF") {
@@ -152,6 +204,32 @@ private:
     }
   }
 
+  /// The chunks of Wave64. Each starts at a multiple of 8 bytes.
+  void walkWave64()
+  {
+    std::uint64_t position = wave64::FIRST_CHUNK;
+    while(chunks_.size() < MAX_CHUNKS && in_.contains(position, wave64::HEADER_SIZE)) {
+      const auto header = in_.read(position, wave64::HEADER_SIZE);
+      if(!header)
+        return;
+      const ByteView bytes(*header);
+      const std::uint64_t stated = bytes.le64(wave64::NAME_SIZE);
+      Chunk chunk {std::string(riffName(bytes.sub(0, wave64::NAME_SIZE))), position + wave64::HEADER_SIZE, 0};
+      if(stated < wave64::HEADER_SIZE) {
+        // No chunk is that small. The audio is, when its writer could not go back and fill the size in.
+        if(chunk.name == "data") {
+          chunk.size = in_.size() - chunk.dataStart;
+          chunks_.push_back(chunk);
+        }
+        return;
+      }
+      chunk.size = stated - wave64::HEADER_SIZE;
+      chunks_.push_back(chunk);
+      const std::uint64_t end = saturatingAdd(position, stated);
+      position = saturatingAdd(end, (wave64::ALIGNMENT - end % wave64::ALIGNMENT) % wave64::ALIGNMENT);
+    }
+  }
+
   const Chunk *find(std::string_view name) const
   {
     const auto found = std::find_if(chunks_.begin(), chunks_.end(), [name](const Chunk &chunk) { return chunk.name == name; });
@@ -179,20 +257,58 @@ private:
     const auto info = list("INFO");
     if(!info)
       return;
-    TagBlock tags(tags_, TagForm::RiffInfo, block);
-    std::set<std::string_view> seen;
-    for(const Child &field : childrenOf(*info)) {
-      const std::string value = trimmed(fromUtf8OrLatin1(field.data));
-      // The first of several fields with the same name counts.
-      if(value.empty() || !seen.insert(field.name).second)
-        continue;
-      tags.add(knownName(INFO_FIELDS, field.name), field.name, value);
+    FieldList fields(tags_, TagForm::RiffInfo, block);
+    for(const Child &field : childrenOf(*info))
+      fields.add(field.name, fromUtf8OrLatin1(field.data));
+  }
+
+  bool readWave64()
+  {
+    const auto header = in_.read(0, wave64::FIRST_CHUNK);
+    if(!header || !ByteView(*header).contains(wave64::RIFF) || !ByteView(*header).contains(wave64::WAVE, wave64::HEADER_SIZE))
+      return false;
+    walkWave64();
+    readWave();
+    readSummary(2);
+    return true;
+  }
+
+  /// The summary of a Wave64 file, which has the fields of INFO in a list of its own: how many there are, and for each its name, the
+  /// size of its text and the text in UTF-16.
+  void readSummary(int block)
+  {
+    const auto summary = dataOf(find(wave64::SUMMARY_LIST));
+    if(!summary)
+      return;
+    const ByteView bytes(*summary);
+    FieldList fields(tags_, TagForm::Wave64Summary, block);
+    std::size_t position = 4;
+    for(std::uint32_t left = bytes.le32(0); left > 0 && bytes.has(position, HEADER_SIZE); --left) {
+      const std::string_view name = nameAt(bytes, position);
+      const std::size_t size = bytes.le32(position + 4);
+      position += HEADER_SIZE;
+      if(name.empty() || !bytes.has(position, size))
+        break;
+      fields.add(name, fromUtf16Le(bytes.sub(position, size)));
+      position += size;
     }
   }
 
-  void readWave(bool longForm)
+  /// A Standard MIDI File in a chunk. What INFO says is about the file, while the name of the first track is often just that.
+  void readRiffMidi()
   {
-    walk(in_.size(), longForm);
+    walk(in_.size(), false);
+    readInfo(0);
+    if(const Chunk *data = find("data"); data && data->dataStart <= in_.size()) {
+      TagBlock block(tags_, TagForm::MidiEvents, 1);
+      const std::uint64_t end = std::min(saturatingAdd(data->dataStart, data->size), in_.size());
+      setDuration(readMidi(in_, data->dataStart, end, block).value_or(0));
+    }
+  }
+
+  /// What the chunks of a WAV file say, whichever of its forms that has.
+  void readWave()
+  {
     readWaveDuration();
     // The ID3v2 tag says more than INFO, so its values come first.
     readInfo(1);

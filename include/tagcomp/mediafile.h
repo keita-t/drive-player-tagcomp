@@ -32,6 +32,8 @@ enum class Format {
   RealMedia,  ///< RealMedia (.rm, .rmvb, .ra)
   Oma,        ///< OpenMG audio (.oma, .aa3)
   Midi,       ///< Standard MIDI Files (.mid, .midi, .kar)
+  Wave64,     ///< Sony Wave64 (.w64)
+  RiffMidi,   ///< Standard MIDI Files in RIFF (.rmi)
 };
 
 /// A name for \p format that can be shown to a user, such as "Matroska".

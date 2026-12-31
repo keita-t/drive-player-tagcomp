@@ -53,6 +53,7 @@ add_library(tagcomp
   src/formats/formatreader.h
   src/formats/matroska.cpp
   src/formats/midi.cpp
+  src/formats/midi.h
   src/formats/mp4.cpp
   src/formats/ogg.cpp
   src/formats/oma.cpp

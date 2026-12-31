@@ -199,6 +199,6 @@ TEST(Avi, WhatFollowsTheFirstRiffChunkIsMoreVideo)
 
 TEST(Riff, OtherFormsAreNotRead)
 {
-  EXPECT_FALSE(TestFile(file("RMID", chunk("data", zeros(8)))));
+  EXPECT_FALSE(TestFile(file("ACON", chunk("data", zeros(8)))));
   EXPECT_FALSE(TestFile("RIFF"));
 }

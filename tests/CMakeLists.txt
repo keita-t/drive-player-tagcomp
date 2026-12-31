@@ -28,6 +28,8 @@ add_executable(tagcomp-tests
   formats/test_oma.cpp
   formats/test_realmedia.cpp
   formats/test_riff.cpp
+  formats/test_riffmidi.cpp
+  formats/test_wave64.cpp
   support/bytes.h
   support/formats/asf.h
   support/formats/caf.h
@@ -39,6 +41,7 @@ add_executable(tagcomp-tests
   support/formats/oma.h
   support/formats/realmedia.h
   support/formats/riff.h
+  support/formats/wave64.h
   support/promises.h
   support/samples.h
   support/tagforms/id3.h

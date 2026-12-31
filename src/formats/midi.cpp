@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "formats/midi.h"
+
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -23,36 +25,37 @@ constexpr std::uint64_t MAX_EVENTS_SIZE = 32 * 1024 * 1024;
 
 enum MetaEvent { Text = 0x01, Copyright = 0x02, TrackName = 0x03, EndOfTrack = 0x2F, Tempo = 0x51 };
 
-/// Standard MIDI Files.
+/// A Standard MIDI File, by itself or inside another file.
 ///
-/// A file is a header and one or more tracks with events, whose times are counted in ticks since the event before. How long a tick is
+/// It is a header and one or more tracks with events, whose times are counted in ticks since the event before. How long a tick is
 /// depends on the tempo, which events of any track can change. The first track names the whole: its name is that of the piece.
-class MidiReader final : public FormatReader {
+class MidiFile {
 public:
-  using FormatReader::FormatReader;
+  MidiFile(Reader &in, std::uint64_t offset, std::uint64_t end, TagBlock &block) : in_(in), offset_(offset), end_(end), block_(block) {}
 
-  bool read() override
+  std::optional<double> read()
   {
     // The format, the number of tracks, and how time is divided.
-    const auto header = in_.read(0, CHUNK_HEADER_SIZE + 6);
-    if(!header)
-      return false;
+    constexpr std::uint64_t HEADER_SIZE = CHUNK_HEADER_SIZE + 6;
+    const auto header = has(offset_, HEADER_SIZE) ? in_.read(offset_, HEADER_SIZE) : std::nullopt;
+    if(!header || !ByteView(*header).contains("MThd"))
+      return std::nullopt;
     const std::uint16_t division = ByteView(*header).be16(CHUNK_HEADER_SIZE + 4);
-    std::uint64_t position = CHUNK_HEADER_SIZE + std::uint64_t {ByteView(*header).be32(4)};
+    std::uint64_t position = offset_ + CHUNK_HEADER_SIZE + ByteView(*header).be32(4);
     std::uint64_t eventsSize = 0;
     std::uint64_t length = 0;
     bool isWhole = true;
     bool isFirst = true;
     int others = 0;
     for(int i = 0; i < MAX_CHUNKS; ++i) {
-      const auto chunk = in_.read(position, CHUNK_HEADER_SIZE);
+      const auto chunk = has(position, CHUNK_HEADER_SIZE) ? in_.read(position, CHUNK_HEADER_SIZE) : std::nullopt;
       if(!chunk) {
         // The end of the file, unless the source has failed. Then there can be more tracks.
         isWhole = in_.isComplete();
         break;
       }
       position += CHUNK_HEADER_SIZE;
-      const std::uint64_t size = std::min<std::uint64_t>(ByteView(*chunk).be32(4), in_.size() - position);
+      const std::uint64_t size = std::min<std::uint64_t>(ByteView(*chunk).be32(4), end_ - position);
       if(ByteView(*chunk).contains("MTrk")) {
         eventsSize += size;
         const auto events = eventsSize <= MAX_EVENTS_SIZE ? in_.readOnce(position, static_cast<std::size_t>(size)) : std::nullopt;
@@ -70,16 +73,16 @@ public:
       }
       position += size;
     }
-    if(isWhole)
-      setDuration(milliseconds(length, division));
-    return true;
+    return isWhole ? milliseconds(length, division) : 0;
   }
 
 private:
+  /// Whether \p length bytes at \p position are a part of the file.
+  bool has(std::uint64_t position, std::uint64_t length) const { return position <= end_ && length <= end_ - position; }
+
   /// Reads the events of a track and returns the time of the last one in ticks.
   std::uint64_t readTrack(ByteView events, bool isFirst)
   {
-    TagBlock block(tags_, TagForm::MidiEvents);
     std::uint64_t time = 0;
     std::size_t position = 0;
     std::uint8_t channelStatus = 0;
@@ -118,7 +121,7 @@ private:
         if(type == Tempo && data.size() == 3)
           tempos_.emplace_back(time, static_cast<std::uint32_t>(data.be(0, 3)));
         else if(isFirst && (type == TrackName || type == Copyright || type == Text) && in_.takeText(data.size()))
-          readText(block, type, data);
+          readText(type, data);
       }
       else if(status == 0xF0 || status == 0xF7) {
         const auto length = number();
@@ -139,14 +142,14 @@ private:
   }
 
   /// The specification asks for ASCII. Files have text in the code page of whoever made them, and in UTF-8.
-  static void readText(TagBlock &block, std::uint8_t type, ByteView data)
+  void readText(std::uint8_t type, ByteView data)
   {
     if(type == TrackName)
-      block.add("TITLE", "Sequence/Track Name", fromUtf8OrLatin1(data));
+      block_.add("TITLE", "Sequence/Track Name", fromUtf8OrLatin1(data));
     else if(type == Copyright)
-      block.add("COPYRIGHT", "Copyright Notice", fromUtf8OrLatin1(data));
+      block_.add("COPYRIGHT", "Copyright Notice", fromUtf8OrLatin1(data));
     else
-      block.add("COMMENT", "Text Event", fromUtf8OrLatin1(data));
+      block_.add("COMMENT", "Text Event", fromUtf8OrLatin1(data));
   }
 
   /// The time of \p ticks, which are a fraction of a quarter note or, for a file made for film, of a picture.
@@ -176,11 +179,34 @@ private:
     return (microseconds + static_cast<double>(ticks - time) * tempo / division) / 1000.0;
   }
 
+  Reader &in_;
+  const std::uint64_t offset_;
+  const std::uint64_t end_;
+  TagBlock &block_;
   // The changes of the tempo: when, and to how many microseconds per quarter note.
   std::vector<std::pair<std::uint64_t, std::uint32_t>> tempos_;
 };
 
+class MidiReader final : public FormatReader {
+public:
+  using FormatReader::FormatReader;
+
+  bool read() override
+  {
+    TagBlock block(tags_, TagForm::MidiEvents);
+    const auto length = readMidi(in_, 0, in_.size(), block);
+    if(length)
+      setDuration(*length);
+    return length.has_value();
+  }
+};
+
 }  // namespace
+
+std::optional<double> readMidi(Reader &in, std::uint64_t offset, std::uint64_t end, TagBlock &block)
+{
+  return MidiFile(in, offset, end, block).read();
+}
 
 std::unique_ptr<FormatReader> makeMidiReader(Reader &in)
 {
