@@ -70,17 +70,19 @@ constexpr CodedName FRAMES[] = {
   {"TCMP", "COMPILATION"}, {"TCP", "COMPILATION"},
 };
 
-/// Undoes unsynchronisation: every FF 00 back to FF.
-Bytes resynchronised(ByteView bytes)
+/// \p bytes with their unsynchronisation undone: every FF 00 back to FF.
+Bytes resynchronised(Bytes bytes)
 {
-  Bytes out;
-  out.reserve(bytes.size());
-  for(std::size_t i = 0; i < bytes.size(); ++i) {
-    out.push_back(bytes[i]);
-    if(bytes[i] == 0xFF && i + 1 < bytes.size() && bytes[i + 1] == 0)
-      ++i;
+  std::size_t size = 0;
+  std::uint8_t previous = 0;
+  for(const std::uint8_t byte : bytes) {
+    // The bytes that stay are moved up. None gets ahead of the one that is read.
+    bytes[size] = byte;
+    size += previous == 0xFF && byte == 0 ? 0U : 1U;
+    previous = byte;
   }
-  return out;
+  bytes.resize(size);
+  return bytes;
 }
 
 /// A 28-bit number of which every byte holds 7 bits.
@@ -134,18 +136,16 @@ public:
       return std::nullopt;
     const auto size = static_cast<std::size_t>(size_);
     // Only the decoded bytes are read from then on.
-    const auto bytes = decoded_ ? read(0, size) : in_->readOnce(offset_, size);
+    auto bytes = decoded_ ? read(0, size) : in_->readOnce(offset_, size);
     if(!bytes)
       return std::nullopt;
-    return Part(*in_, resynchronised(*bytes));
+    return Part(*in_, resynchronised(std::move(*bytes)));
   }
 
   /// \p picture with this part as its image.
   Picture imageOf(Picture picture) const
   {
-    if(!decoded_)
-      return PictureAccess::at(std::move(picture), offset_, size_);
-    return PictureAccess::holding(std::move(picture), *read(0, static_cast<std::size_t>(size_)));
+    return PictureAccess::at(std::move(picture), decoded_, offset_, size_);
   }
 
 private:
@@ -158,22 +158,24 @@ private:
 /// The encodings a frame states for its text in its first byte.
 enum Encoding { Latin1 = 0, Utf16WithMark = 1, Utf16Be = 2, Utf8 = 3 };
 
-bool isWide(unsigned encoding)
+/// The number of zero bytes that end a string.
+std::size_t terminatorSize(unsigned encoding)
 {
-  return encoding == Utf16WithMark || encoding == Utf16Be;
+  return encoding == Utf16WithMark || encoding == Utf16Be ? 2 : 1;
 }
 
-/// Splits \p text at its terminators, one zero byte or two by \p encoding.
+/// Splits \p text at its terminators.
 std::vector<ByteView> strings(ByteView text, unsigned encoding)
 {
   std::vector<ByteView> result;
-  const std::size_t step = isWide(encoding) ? 2 : 1;
+  const std::size_t terminator = terminatorSize(encoding);
   std::size_t begin = 0;
-  for(std::size_t i = 0; i + step <= text.size() && result.size() < MAX_STRINGS; i += step) {
-    if(text[i] == 0 && text[i + step - 1] == 0) {
-      result.push_back(text.sub(begin, i - begin));
-      begin = i + step;
-    }
+  while(result.size() < MAX_STRINGS) {
+    const std::size_t end = endOfString(text, begin, terminator);
+    if(!text.has(end, terminator))
+      break;
+    result.push_back(text.sub(begin, end - begin));
+    begin = end + terminator;
   }
   if(begin < text.size())
     result.push_back(text.sub(begin));
@@ -398,14 +400,12 @@ private:
     picture.mimeType = imageType(type);
     picture.type = static_cast<PictureType>(prefix[position] <= 20 ? prefix[position] : 0);
     position += 1;
-    const std::size_t step = isWide(encoding) ? 2 : 1;
-    std::size_t end = position;
-    while(end + step <= prefix.size() && (prefix[end] != 0 || prefix[end + step - 1] != 0))
-      end += step;
-    if(end + step > prefix.size() || end + step >= content.size())
+    const std::size_t end = endOfString(prefix, position, terminatorSize(encoding));
+    const std::size_t imageAt = end + terminatorSize(encoding);
+    if(imageAt > prefix.size() || imageAt >= content.size())
       return;
     picture.description = trimmed(decoded(prefix.sub(position, end - position), encoding));
-    pictures_.push_back(content.sub(end + step, content.size() - (end + step)).imageOf(std::move(picture)));
+    pictures_.push_back(content.sub(imageAt, content.size() - imageAt).imageOf(std::move(picture)));
   }
 
   static std::string languageOf(ByteView code)

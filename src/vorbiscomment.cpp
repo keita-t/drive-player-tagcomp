@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "vorbiscomment.h"
 
+#include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -11,10 +13,22 @@ namespace tagcomp {
 
 namespace {
 
+constexpr std::uint8_t NO_DIGIT = 0xFF;
+
+/// The value every character has as a digit of base64.
+constexpr std::array<std::uint8_t, 256> BASE64 = [] {
+  constexpr std::string_view DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::array<std::uint8_t, 256> values {};
+  for(std::uint8_t &value : values)
+    value = NO_DIGIT;
+  for(std::size_t i = 0; i < DIGITS.size(); ++i)
+    values[static_cast<unsigned char>(DIGITS[i])] = static_cast<std::uint8_t>(i);
+  return values;
+}();
+
 /// The bytes that \p text stands for in base64, up to its padding. Line breaks and whatever else is no digit are passed over.
 Bytes fromBase64(std::string_view text)
 {
-  constexpr std::string_view DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   Bytes out;
   out.reserve(text.size() / 4 * 3);
   std::uint32_t bits = 0;
@@ -22,10 +36,10 @@ Bytes fromBase64(std::string_view text)
   for(const char c : text) {
     if(c == '=')
       break;
-    const std::size_t digit = DIGITS.find(c);
-    if(digit == std::string_view::npos)
+    const std::uint8_t digit = BASE64[static_cast<unsigned char>(c)];
+    if(digit == NO_DIGIT)
       continue;
-    bits = bits << 6 | static_cast<std::uint32_t>(digit);
+    bits = bits << 6 | digit;
     count += 6;
     if(count >= 8) {
       count -= 8;
@@ -35,18 +49,20 @@ Bytes fromBase64(std::string_view text)
   return out;
 }
 
-/// The picture in \p block, a metadata block of FLAC: what it shows, its media type, a description, four numbers about the
+/// The picture in \p bytes, a metadata block of FLAC: what it shows, its media type, a description, four numbers about the
 /// image, and the image. Everything is counted and stored in 32-bit big-endian numbers.
-std::optional<Picture> flacPicture(ByteView block)
+std::optional<Picture> flacPicture(Bytes bytes)
 {
+  const auto data = std::make_shared<const Bytes>(std::move(bytes));
+  const ByteView block(*data);
   std::size_t position = 4;
   const auto part = [&]() -> std::optional<ByteView> {
     const std::size_t size = block.be32(position);
     if(!block.has(position, 4) || !block.has(position + 4, size))
       return std::nullopt;
-    const ByteView bytes = block.sub(position + 4, size);
+    const ByteView content = block.sub(position + 4, size);
     position += 4 + size;
-    return bytes;
+    return content;
   };
   const auto type = part();
   const auto description = type ? part() : std::nullopt;
@@ -59,7 +75,7 @@ std::optional<Picture> flacPicture(ByteView block)
   picture.type = static_cast<PictureType>(block.be32(0) <= 20 ? block.be32(0) : 0);
   picture.mimeType = imageType(fromUtf8(*type));
   picture.description = trimmed(fromUtf8(*description));
-  return PictureAccess::holding(std::move(picture), Bytes(image->begin(), image->end()));
+  return PictureAccess::at(std::move(picture), data, position - image->size(), image->size());
 }
 
 }  // namespace
