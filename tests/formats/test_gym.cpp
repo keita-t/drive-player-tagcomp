@@ -40,8 +40,8 @@ TEST(Gym, TheLogCanBeCompressed)
 {
   const Data log = gym::pictures(18000);
   const auto size = static_cast<std::uint32_t>(log.size());
-  EXPECT_EQ(TestFile(gym::file({"Song"}, deflate::zlib(deflate::stored(log)), size)).summary(), Summary().title("Song").duration(300000));
-  EXPECT_EQ(TestFile(gym::file({"Song"}, deflate::zlib(deflate::Writer().fixed(deflate::literals(log), true).data()), size)).summary(), Summary().title("Song").duration(300000));
+  for(const Data &compressed : {deflate::stored(log), deflate::Writer().fixed(deflate::literals(log), true).data()})
+    EXPECT_EQ(TestFile(gym::file({"Song"}, deflate::zlib(compressed), size)).summary(), Summary().title("Song").duration(300000));
 }
 
 TEST(Gym, ACompressedLogThatIsNotWholeLeavesTheLengthOpen)
