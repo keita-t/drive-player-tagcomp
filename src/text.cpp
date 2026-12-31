@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 namespace tagcomp {
 
@@ -90,6 +91,20 @@ Decoded decodeUtf8(ByteView bytes, std::size_t offset)
   return {character, length, true};
 }
 
+/// Where the ASCII characters that start at \p offset end. Most text has nothing else, so eight of them are taken at once.
+std::size_t endOfAscii(ByteView bytes, std::size_t offset)
+{
+  std::uint64_t eight;
+  for(; bytes.has(offset, sizeof eight); offset += sizeof eight) {
+    std::memcpy(&eight, bytes.data() + offset, sizeof eight);
+    if(eight & 0x8080808080808080)
+      break;
+  }
+  while(offset < bytes.size() && bytes[offset] < 0x80)
+    ++offset;
+  return offset;
+}
+
 std::string fromUtf16(ByteView bytes, bool bigEndian)
 {
   const auto unit = [&](std::size_t offset) -> char32_t {
@@ -127,6 +142,11 @@ bool isDigit(char c)
   return c >= '0' && c <= '9';
 }
 
+char upperCase(char c)
+{
+  return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
 /// Mac Roman's characters for the bytes 0x80 to 0xFF, as Apple's current mapping has them (0xDB is the
 /// euro sign).
 constexpr std::array<char32_t, 128> MAC_ROMAN_UPPER_HALF {
@@ -144,12 +164,27 @@ constexpr std::array<char32_t, 128> MAC_ROMAN_UPPER_HALF {
 
 ByteView untilNul(ByteView bytes)
 {
-  return bytes.sub(0, static_cast<std::size_t>(std::find(bytes.begin(), bytes.end(), 0) - bytes.begin()));
+  return bytes.sub(0, bytes.chars().find('\0'));
+}
+
+std::size_t endOfString(ByteView bytes, std::size_t start, std::size_t unit)
+{
+  if(unit == 1)
+    return start + untilNul(bytes.sub(start)).size();
+  std::size_t end = start;
+  while(bytes.has(end, 2) && (bytes[end] != 0 || bytes[end + 1] != 0))
+    end += 2;
+  return end;
 }
 
 bool isUtf8(ByteView bytes)
 {
   for(std::size_t i = 0; i < bytes.size();) {
+    // Only where there is such a character: text in other scripts has few of them, and looking after each letter takes longer.
+    if(bytes[i] < 0x80) {
+      i = endOfAscii(bytes, i);
+      continue;
+    }
     const Decoded decoded = decodeUtf8(bytes, i);
     if(!decoded.valid)
       return false;
@@ -215,35 +250,38 @@ std::string fromUtf8OrLatin1(ByteView bytes)
 std::string trimmed(std::string_view text)
 {
   const ByteView bytes(reinterpret_cast<const std::uint8_t *>(text.data()), text.size());
-  // The end of the last character that is not white space, found on the way from the start: UTF-8 has to be
-  // decoded forwards.
-  std::size_t begin = text.size();
-  std::size_t end = 0;
-  for(std::size_t i = 0; i < bytes.size();) {
-    const Decoded decoded = decodeUtf8(bytes, i);
-    if(!decoded.valid || !isSpace(decoded.character)) {
-      begin = std::min(begin, i);
-      end = i + decoded.length;
-    }
-    i += decoded.length;
+  std::size_t begin = 0;
+  std::size_t end = bytes.size();
+  while(begin < end) {
+    const Decoded first = decodeUtf8(bytes, begin);
+    if(!first.valid || !isSpace(first.character))
+      break;
+    begin += first.length;
   }
-  return begin < end ? std::string(text.substr(begin, end - begin)) : std::string();
+  while(begin < end) {
+    // The last character starts at the last byte that does not continue one.
+    std::size_t start = end - 1;
+    while(start > begin && (bytes[start] & 0xC0) == 0x80)
+      --start;
+    const Decoded last = decodeUtf8(bytes, start);
+    if(!last.valid || start + last.length != end || !isSpace(last.character))
+      break;
+    end = start;
+  }
+  return std::string(text.substr(begin, end - begin));
 }
 
 std::string upperCase(std::string_view text)
 {
   std::string out(text);
-  for(char &c : out) {
-    if(c >= 'a' && c <= 'z')
-      c = static_cast<char>(c - 'a' + 'A');
-  }
+  for(char &c : out)
+    c = upperCase(c);
   return out;
 }
 
 bool equalsIgnoringCase(std::string_view a, std::string_view b)
 {
-  const auto upper = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
-  return std::equal(a.begin(), a.end(), b.begin(), b.end(), [&](char x, char y) { return upper(x) == upper(y); });
+  return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return upperCase(x) == upperCase(y); });
 }
 
 std::optional<int> leadingNumber(std::string_view text)

@@ -30,6 +30,10 @@ std::string fromUtf8OrLatin1(ByteView bytes);
 /// The bytes before the first NUL.
 ByteView untilNul(ByteView bytes);
 
+/// Where the string that starts at \p start of \p bytes ends: at the first zero of \p unit bytes, 1 or 2, or where there is no room for
+/// another one.
+std::size_t endOfString(ByteView bytes, std::size_t start, std::size_t unit);
+
 bool isUtf8(ByteView bytes);
 
 /// \p text without the white space around it, that of Unicode included.
