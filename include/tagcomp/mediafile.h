@@ -35,6 +35,7 @@ enum class Format {
   Wave64,     ///< Sony Wave64 (.w64)
   RiffMidi,   ///< Standard MIDI Files in RIFF (.rmi)
   Tak,        ///< TAK (.tak)
+  TwinVq,     ///< TwinVQ, also known as SoundVQ (.vqf)
 };
 
 /// A name for \p format that can be shown to a user, such as "Matroska".

@@ -73,6 +73,7 @@ std::unique_ptr<FormatReader> makeOmaReader(Reader &in);
 std::unique_ptr<FormatReader> makeRealMediaReader(Reader &in);
 std::unique_ptr<FormatReader> makeRiffReader(Reader &in);
 std::unique_ptr<FormatReader> makeTakReader(Reader &in);
+std::unique_ptr<FormatReader> makeVqfReader(Reader &in);
 
 }  // namespace tagcomp
 

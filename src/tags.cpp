@@ -30,6 +30,7 @@ std::string_view nameOf(TagForm form)
   case TagForm::MidiEvents: return "MIDI events";
   case TagForm::Wave64Summary: return "Wave64 summary list";
   case TagForm::Apev2: return "APEv2";
+  case TagForm::VqfChunks: return "TwinVQ header";
   }
   return "";
 }

@@ -33,6 +33,7 @@ enum class TagForm {
   MidiEvents,            ///< MIDI, RIFF MIDI: text events
   Wave64Summary,         ///< Wave64: the summary list
   Apev2,                 ///< TAK: an APE tag
+  VqfChunks,             ///< TwinVQ: the chunks in front of the audio
 };
 
 /// A name for \p form that can be shown to a user, such as "iTunes item list".

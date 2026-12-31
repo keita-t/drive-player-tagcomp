@@ -8,6 +8,7 @@
 
 #include "core/bytes.h"
 #include "core/reader.h"
+#include "core/text.h"
 #include "formats/formatreader.h"
 
 namespace tagcomp {
@@ -46,6 +47,9 @@ std::optional<Format> formatOf(ByteView start)
     return Format::Midi;
   if(start.contains("tBaK"sv))
     return Format::Tak;
+  // The version behind the magic, which is a word, has eight digits.
+  if(start.contains("TWIN"sv) && start.has(4, 8) && hasOnlyDigits(start.sub(4, 8).chars()))
+    return Format::TwinVq;
   // The kinds of box a file of the MP4 family starts with. Only newer ones start with the box that says so.
   for(const std::string_view box : {"ftyp"sv, "moov"sv, "mdat"sv, "free"sv, "skip"sv, "wide"sv, "pnot"sv, "uuid"sv}) {
     if(start.contains(box, 4))
@@ -69,6 +73,7 @@ std::unique_ptr<FormatReader> makeReader(Format format, Reader &in)
   case Format::Wave64:
   case Format::RiffMidi: return makeRiffReader(in);
   case Format::Tak: return makeTakReader(in);
+  case Format::TwinVq: return makeVqfReader(in);
   case Format::Asf: return makeAsfReader(in);
   case Format::Ogg: return makeOggReader(in);
   case Format::Mp4: return makeMp4Reader(in);
@@ -100,6 +105,7 @@ std::string_view nameOf(Format format)
   case Format::Wave64: return "Wave64";
   case Format::RiffMidi: return "RIFF MIDI";
   case Format::Tak: return "TAK";
+  case Format::TwinVq: return "TwinVQ";
   }
   return "";
 }

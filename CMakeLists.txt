@@ -60,6 +60,7 @@ add_library(tagcomp
   src/formats/realmedia.cpp
   src/formats/riff.cpp
   src/formats/tak.cpp
+  src/formats/vqf.cpp
   src/tagforms/apev2.cpp
   src/tagforms/apev2.h
   src/tagforms/id3v2.cpp
