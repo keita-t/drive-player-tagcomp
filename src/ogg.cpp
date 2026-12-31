@@ -207,7 +207,8 @@ public:
     }
     if(!skipping)
       takePart();
-    unfinished_ = !page.lacing.empty() && page.lacing.back() == 255;
+    // One that is skipped is not taken up on the next page either.
+    unfinished_ = !skipping && !page.lacing.empty() && page.lacing.back() == 255;
   }
 
   /// Makes do with what there is of the comment, when no more pages are read. Fields that are not whole are left out later.
@@ -230,6 +231,7 @@ private:
   }
 
   Bytes packet_;
+  // Whether the packet goes on on the next page.
   bool unfinished_ = false;
   bool done_ = false;
 };
