@@ -279,6 +279,11 @@ std::string upperCase(std::string_view text)
   return out;
 }
 
+bool hasOnlyDigits(std::string_view text)
+{
+  return std::all_of(text.begin(), text.end(), isDigit);
+}
+
 bool equalsIgnoringCase(std::string_view a, std::string_view b)
 {
   return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return upperCase(x) == upperCase(y); });
@@ -300,8 +305,8 @@ std::optional<int> leadingNumber(std::string_view text)
 std::optional<int> firstYear(std::string_view text)
 {
   for(std::size_t i = 0; i + 4 <= text.size(); ++i) {
-    if(std::all_of(text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(i) + 4, isDigit))
-      return leadingNumber(text.substr(i, 4));
+    if(const std::string_view four = text.substr(i, 4); hasOnlyDigits(four))
+      return leadingNumber(four);
   }
   return std::nullopt;
 }

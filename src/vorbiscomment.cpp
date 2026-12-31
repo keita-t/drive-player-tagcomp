@@ -72,7 +72,7 @@ std::optional<Picture> flacPicture(Bytes bytes)
   if(!image || image->empty() || fromUtf8(*type) == "-->")
     return std::nullopt;
   Picture picture;
-  picture.type = static_cast<PictureType>(block.be32(0) <= 20 ? block.be32(0) : 0);
+  picture.type = pictureType(block.be32(0));
   picture.mimeType = imageType(fromUtf8(*type));
   picture.description = trimmed(fromUtf8(*description));
   return PictureAccess::at(std::move(picture), data, position - image->size(), image->size());

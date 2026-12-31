@@ -89,11 +89,7 @@ std::string numberIn(ByteView bytes, bool isSigned)
   return std::to_string(static_cast<std::int64_t>(value << unused) >> unused);
 }
 
-struct CodedBox {
-  std::uint32_t type;
-  std::string_view name;
-  int preference = 0;
-};
+using CodedBox = BasicCodedName<std::uint32_t>;
 
 // The names of the items iTunes defines and of QuickTime's user data, which share the ones that start with the
 // copyright sign.
@@ -139,13 +135,6 @@ constexpr CodedBox ASSETS[] = {
   {type("dscp"), "DESCRIPTION"},
   {type("cprt"), "COPYRIGHT"},
 };
-
-template <std::size_t N>
-const CodedBox *findBox(const CodedBox (&table)[N], std::uint32_t type)
-{
-  const auto found = std::find_if(std::begin(table), std::end(table), [type](const CodedBox &entry) { return entry.type == type; });
-  return found == std::end(table) ? nullptr : found;
-}
 
 /// The four characters of \p type.
 std::string nativeName(std::uint32_t type)
@@ -304,7 +293,7 @@ private:
         readMetadata(box);
         continue;
       }
-      const CodedBox *asset = findBox(ASSETS, box.type);
+      const CodedBox *asset = findCode(ASSETS, box.type);
       const bool isText = box.type >> 24 == 0xA9;
       if(!asset && !isText)
         continue;
@@ -413,9 +402,9 @@ private:
       else if(item.type == type("gnre"))
         readGenreNumber(block, native, *data);
       else {
-        const CodedBox *text = findBox(TEXTS, item.type);
+        const KnownName known = knownName(TEXTS, item.type);
         for(const Child &value : childrenOf(*data))
-          block.add(text ? KnownName {std::string(text->name), text->preference} : KnownName {}, native, textOf(value, item.type));
+          block.add(known, native, textOf(value, item.type));
       }
     }
   }
@@ -445,7 +434,7 @@ private:
     case Unspecified:
       if(owner == type("tmpo") || owner == type("cpil"))
         return numberIn(value, true);
-      return findBox(TEXTS, owner) ? fromUtf8OrLatin1(value) : std::string();
+      return findCode(TEXTS, owner) ? fromUtf8OrLatin1(value) : std::string();
     default: return {};
     }
   }
@@ -528,25 +517,25 @@ private:
   /// them, only the text. Some have put the \c data box of an item list there instead.
   void readUserText(std::uint32_t boxType, ByteView data)
   {
-    const CodedBox *text = findBox(TEXTS, boxType);
-    const KnownName known = text ? KnownName {std::string(text->name), text->preference} : KnownName {};
+    const KnownName known = knownName(TEXTS, boxType);
+    const std::string native = nativeName(boxType);
     TagBlock block(tags_, TagForm::QuickTimeUserData, UserDataBlock);
     // Text can start with these letters as well. It is as long as they are at least, and a box with that for the start of its size would
     // be far larger than the one it is in.
     const bool isText = data.be16(0) >= 4 && data.be32(0) > data.size();
     if(data.be32(4) == type("data") && !isText) {
       for(const Child &value : childrenOf(data))
-        block.add(known, nativeName(boxType), textOf(value, boxType));
+        block.add(known, native, textOf(value, boxType));
       return;
     }
-    if(!data.has(0, 4))
-      return;
     const std::size_t stated = data.be16(0);
     const std::uint16_t language = data.be16(2);
+    ByteView string;
     if(data.has(4, stated))
-      block.add(known, nativeName(boxType), userText(data.sub(4, stated), language), language >= 0x400 ? languageOf(language) : std::string());
+      string = data.sub(4, stated);
     else if(stated >= 4 && data.has(0, stated))
-      block.add(known, nativeName(boxType), userText(data.sub(4, stated - 4), language), language >= 0x400 ? languageOf(language) : std::string());
+      string = data.sub(4, stated - 4);
+    block.add(known, native, userText(string, language), language >= 0x400 ? languageOf(language) : std::string());
   }
 
   /// A 3GPP asset: a version and flags, a language and a string, in UTF-16 after a byte-order mark and in UTF-8 otherwise. The
@@ -555,8 +544,8 @@ private:
   {
     TagBlock block(tags_, TagForm::ThreeGppAssets, AssetsBlock);
     const KnownName known {std::string(asset.name), asset.preference};
-    const std::string native = nativeName(asset.type);
-    if(asset.type == type("yrrc")) {
+    const std::string native = nativeName(asset.code);
+    if(asset.code == type("yrrc")) {
       if(data.has(4, 2))
         block.add(known, native, std::to_string(data.be16(4)));
       return;
@@ -565,13 +554,12 @@ private:
     const ByteView text = data.sub(6);
     const bool wide = text.be16(0) == 0xFEFF || text.be16(0) == 0xFFFE;
     block.add(known, native, wide ? fromUtf16WithMark(text) : fromUtf8(text), language);
-    if(asset.type == type("albm")) {
+    if(asset.code == type("albm")) {
       const std::size_t step = wide ? 2 : 1;
-      std::size_t end = 0;
-      while(text.has(end, step) && (text[end] != 0 || text[end + step - 1] != 0))
-        end += step;
-      if(text.has(end + step, 1) && text[end + step] > 0)
-        block.add("TRACKNUMBER", native, std::to_string(text[end + step]));
+      // Zero if there is none.
+      const unsigned number = text[endOfString(text, 0, step) + step];
+      if(number > 0)
+        block.add("TRACKNUMBER", native, std::to_string(number));
     }
   }
 

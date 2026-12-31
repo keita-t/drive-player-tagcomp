@@ -42,6 +42,9 @@ std::string trimmed(std::string_view text);
 /// \p text with its ASCII letters in upper case.
 std::string upperCase(std::string_view text);
 
+/// Whether \p text has no other characters than digits.
+bool hasOnlyDigits(std::string_view text);
+
 /// Whether the two are the same but for the case of ASCII letters.
 bool equalsIgnoringCase(std::string_view a, std::string_view b);
 

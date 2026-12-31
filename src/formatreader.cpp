@@ -89,4 +89,10 @@ std::string imageType(std::string_view stated)
   return type == "image/jpg" ? "image/jpeg" : type;
 }
 
+PictureType pictureType(std::uint32_t stated)
+{
+  constexpr auto LAST = static_cast<std::uint32_t>(PictureType::PublisherLogo);
+  return stated <= LAST ? static_cast<PictureType>(stated) : PictureType::Other;
+}
+
 }  // namespace tagcomp

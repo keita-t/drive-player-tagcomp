@@ -214,7 +214,7 @@ std::string genreOf(std::string_view reference)
     return "Remix";
   if(reference == "CR")
     return "Cover";
-  if(reference.empty() || reference.size() > 3 || reference.find_first_not_of("0123456789") != std::string_view::npos)
+  if(reference.empty() || reference.size() > 3 || !hasOnlyDigits(reference))
     return {};
   std::size_t number = 0;
   for(const char c : reference)
@@ -233,7 +233,7 @@ std::string genreName(std::string_view value)
     if(end == std::string_view::npos)
       break;
     const std::string_view inside = rest.substr(1, end - 1);
-    if(inside != "RX" && inside != "CR" && inside.find_first_not_of("0123456789") != std::string_view::npos)
+    if(inside != "RX" && inside != "CR" && !hasOnlyDigits(inside))
       break;
     if(reference.empty())
       reference = inside;
@@ -247,7 +247,7 @@ std::string genreName(std::string_view value)
   if(reference.empty()) {
     if(std::string name = genreOf(words); !name.empty())
       return name;
-    if(words.find_first_not_of("0123456789") == std::string::npos)
+    if(hasOnlyDigits(words))
       return {};
   }
   return words;
@@ -367,8 +367,7 @@ private:
         block_.add(known, native, parts[i]);
     }
     else {
-      const CodedName *code = findCode(FRAMES, id);
-      const KnownName known = code ? KnownName {std::string(code->name), code->preference} : KnownName {};
+      const KnownName known = knownName(FRAMES, id);
       for(const std::string &value : values(frame.sub(1), encoding))
         block_.add(known, id, known.name == "GENRE" ? genreName(trimmed(value)) : value);
     }
@@ -398,7 +397,7 @@ private:
       return;
     Picture picture;
     picture.mimeType = imageType(type);
-    picture.type = static_cast<PictureType>(prefix[position] <= 20 ? prefix[position] : 0);
+    picture.type = pictureType(prefix[position]);
     position += 1;
     const std::size_t end = endOfString(prefix, position, terminatorSize(encoding));
     const std::size_t imageAt = end + terminatorSize(encoding);

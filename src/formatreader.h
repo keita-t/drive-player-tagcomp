@@ -126,6 +126,9 @@ std::string utcTime(std::int64_t seconds);
 /// The media type for what a file calls the type of an image: "image/jpeg" for "JPG" and "image/jpg".
 std::string imageType(std::string_view stated);
 
+/// The type of picture with the number \p stated, or PictureType::Other if ID3v2 defines none with it.
+PictureType pictureType(std::uint32_t stated);
+
 std::unique_ptr<FormatReader> makeAsfReader(Reader &in);
 std::unique_ptr<FormatReader> makeCafReader(Reader &in);
 std::unique_ptr<FormatReader> makeFlvReader(Reader &in);
