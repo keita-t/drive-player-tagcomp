@@ -11,7 +11,7 @@
 
 #include "support/bytes.h"
 
-/// The files of tests/data, which FFmpeg has written. The environment variable TAGCOMP_TEST_DATA says where they are when the tests
+/// The files of tests/data, most of which FFmpeg has written. The environment variable TAGCOMP_TEST_DATA says where they are when the tests
 /// run on another machine than they were built on.
 namespace samples {
 

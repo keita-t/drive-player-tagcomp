@@ -5,6 +5,9 @@
 # tags that FFmpeg can write there. They show that the library reads what a real writer has put into a file, while the other tests
 # put their files together byte by byte. The files are committed, so this only has to run to add or change one.
 #
+# FFmpeg does not write the formats at the end. Those that are simple are put together here. For TAK and TwinVQ, which only have encoders
+# of their own, the beginning of a file from https://samples.ffmpeg.org is downloaded, up to where the audio starts.
+#
 #   tests/data/generate.sh [folder]
 set -euo pipefail
 
@@ -56,5 +59,77 @@ run "${audio[@]}" "${exact[@]}" "${tags[@]}" -c:a aac -b:a 16k -movflags frag_ke
 run "${audio[@]}" "${exact[@]}" "${tags[@]}" -c:a alac "$out/sample.caf"
 run "${video[@]}" "${exact[@]}" "${tags[@]}" -c:v flv -q:v 20 "$out/sample.flv"
 run "${video[@]}" "${exact[@]}" "${tags[@]}" -c:v rv10 -s 176x144 -q:v 31 "$out/sample.rm"
+
+# Wave64: no tags, because FFmpeg only reads them there.
+run "${audio[@]}" "${exact[@]}" -c:a pcm_u8 "$out/sample.w64"
+
+number() { # <byte order: le or be> <bytes> <value>
+    local i bytes=
+    for ((i = 0; i < $2; ++i)); do
+        case $1 in
+            le) bytes+="\\x$(printf %02x $(($3 >> 8 * i & 255)))" ;;
+            be) bytes="\\x$(printf %02x $(($3 >> 8 * i & 255)))$bytes" ;;
+        esac
+    done
+    printf %b "$bytes"
+}
+size() { wc -c <"$1"; }
+zeros() { head -c "$1" /dev/zero; }
+
+# A MIDI file in RIFF, with an INFO list: two quarters of half a second.
+riff() { # <name> <file>
+    printf %s "$1"
+    number le 4 "$(size "$2")"
+    cat "$2"
+    zeros $(($(size "$2") % 2))
+}
+printf '\0\377\003\014Sample track\0\377\121\003\007\241\040\0\220\105\144\201\100\200\105\0\0\377\057\0' >"$work/track"
+{ printf 'MThd\0\0\0\006\0\0\0\001\0\140MTrk'; number be 4 "$(size "$work/track")"; cat "$work/track"; } >"$work/midi"
+printf INFO >"$work/info"
+for field in "INAM=Sample title" "IART=Sample artist" "IPRD=Sample album" "IGNR=Sample genre" "ICRD=2019-08-01" "ICMT=Sample comment"; do
+    printf '%s\0' "${field#*=}" >"$work/field"
+    riff "${field%%=*}" "$work/field" >>"$work/info"
+done
+{ printf RMID; riff data "$work/midi"; riff LIST "$work/info"; } >"$work/rmid"
+riff RIFF "$work/rmid" >"$out/sample.rmi"
+
+# GYM: a header and 60 pictures.
+text() { printf %s "$1"; zeros $(($2 - ${#1})); }
+{
+    printf GYMX
+    for value in "Sample title" "Sample album" "Sample copyright" "Sample emulator" "Sample dumper"; do text "$value" 32; done
+    text "Sample comment" 256
+    zeros 8
+    for ((i = 0; i < 60; ++i)); do printf '\001\050\0\003\237\0'; done
+} >"$out/sample.gym"
+
+# VGM: a header, a log and a GD3 tag, and all of it compressed by gzip.
+printf '%s\0' "Sample title" "サンプル曲" "Sample album" "サンプルゲーム" "Sample system" "" "Sample artist" "サンプル作者" "2019/08/01" "Sample converter" "Sample comment" |
+    iconv -f UTF-8 -t UTF-16LE >"$work/strings"
+for ((i = 0; i < 400; ++i)); do printf %b "\\x52\\x$(printf %02x $((48 + i * 7 % 112)))\\x$(printf %02x $((i * i % 251)))"; done >"$work/log"
+{
+    printf 'Vgm '
+    number le 4 $((60 + $(size "$work/log") + 12 + $(size "$work/strings")))
+    number le 4 $((0x150))
+    zeros 8
+    number le 4 $((64 - 0x14 + $(size "$work/log")))
+    number le 4 44100
+    zeros 36
+    cat "$work/log"
+    printf 'Gd3 '
+    number le 4 $((0x100))
+    number le 4 "$(size "$work/strings")"
+    cat "$work/strings"
+} >"$out/sample.vgm"
+gzip -9n <"$out/sample.vgm" >"$out/sample.vgz"
+
+# TAK: the header of a real file, zeros in place of its audio, and an APE tag that FFmpeg has written to another file.
+start() { curl -fsS --range "0-$(($2 - 1))" "https://samples.ffmpeg.org/$1"; }
+run "${audio[@]}" "${exact[@]}" "${tags[@]}" -c:a tta "$work/tagged.tta"
+tag=$(($(tail -c 20 "$work/tagged.tta" | od -An -tu4 -N4) + 32))
+{ start A-codecs/tak/lostchord-tak_2_2_0.tak 108; zeros 2000; tail -c $tag "$work/tagged.tta"; } >"$out/sample.tak"
+
+# TwinVQ: the header of a real file, with its tags, and zeros in place of one second of its audio.
+{ start vqf/achterba.vqf 171; zeros 2500; } >"$out/sample.vqf"
 
 ls -l "$out"
