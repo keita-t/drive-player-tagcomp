@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "support/matroska.h"
-#include "support/riff.h"
+#include "support/formats/matroska.h"
+#include "support/formats/riff.h"
 #include "support/samples.h"
 #include "support/testfile.h"
 

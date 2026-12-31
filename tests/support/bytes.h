@@ -7,11 +7,14 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 /// Puts files together. Bytes are strings here, because those can be added.
 namespace build {
 
 using Data = std::string;
+using Pairs = std::vector<std::pair<std::string, std::string>>;
 
 inline Data big(std::uint64_t value, int length)
 {

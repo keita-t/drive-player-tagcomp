@@ -7,15 +7,16 @@
 #include <string>
 #include <vector>
 
-#include "support/asf.h"
-#include "support/id3.h"
-#include "support/matroska.h"
-#include "support/mp4.h"
-#include "support/ogg.h"
-#include "support/others.h"
+#include "support/formats/asf.h"
+#include "support/formats/matroska.h"
+#include "support/formats/midi.h"
+#include "support/formats/mp4.h"
+#include "support/formats/ogg.h"
+#include "support/formats/oma.h"
+#include "support/formats/riff.h"
 #include "support/promises.h"
-#include "support/riff.h"
 #include "support/samples.h"
+#include "support/tagforms/id3.h"
 
 using namespace build;
 

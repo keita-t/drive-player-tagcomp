@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "text.h"
+#include "core/text.h"
 
 namespace tagcomp {
 

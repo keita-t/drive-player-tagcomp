@@ -6,9 +6,9 @@
 #include <string_view>
 #include <utility>
 
-#include "bytes.h"
-#include "formatreader.h"
-#include "reader.h"
+#include "core/bytes.h"
+#include "core/reader.h"
+#include "formats/formatreader.h"
 
 namespace tagcomp {
 
