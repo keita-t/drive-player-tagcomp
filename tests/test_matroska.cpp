@@ -90,6 +90,30 @@ TEST(Matroska, TagsOfAPartAreNotThoseOfTheFile)
   EXPECT_TRUE(std::any_of(all.begin(), all.end(), [](const auto &tag) { return tag.nativeName == "60/TITLE" && tag.name.empty(); }));
 }
 
+TEST(Matroska, ATagCanBeOfAnyPartOfTheFile)
+{
+  const Data title = element(0x67C8, element(0x45A3, "TITLE") + element(0x4487, "Of the part"));
+  // The IDs of a track, an edition, a chapter and an attachment.
+  for(const std::uint32_t part : {0x63C5, 0x63C9, 0x63C4, 0x63C6}) {
+    const auto titleFor = [&](unsigned uid) { return TestFile(plain({tags(element(0x7373, element(0x63C0, number(part, uid)) + title))})).text("TITLE"); };
+    EXPECT_EQ(titleFor(5), "") << std::hex << part;
+    EXPECT_EQ(titleFor(0), "Of the part") << "zero stands for all of them";
+  }
+}
+
+TEST(Matroska, ATagCanStateItsLanguage)
+{
+  const auto languageOf = [](const Data &languages) {
+    const TestFile file(plain({tags(element(0x7373, element(0x67C8, element(0x45A3, "TITLE") + languages + element(0x4487, "Title"))))}));
+    const tagcomp::Tag *title = file.media->tags().find("TITLE");
+    return title ? title->language : "no title";
+  };
+  EXPECT_EQ(languageOf({}), "");
+  EXPECT_EQ(languageOf(element(0x447A, "jpn")), "jpn");
+  EXPECT_EQ(languageOf(element(0x447A, "und")), "") << "undetermined";
+  EXPECT_EQ(languageOf(element(0x447A, "jpn") + element(0x447B, "ja-JP")), "ja-JP") << "the newer element is preferred";
+}
+
 TEST(Matroska, TheFirstOfSeveralTagsElementsCounts)
 {
   const TestFile file(plain({tags(tag({{"ARTIST", "First"}}, {30, {}})), tags(tag({{"ARTIST", "Second"}, {"GENRE", "Later"}}, {30, {}}))}));
@@ -320,6 +344,7 @@ TEST(Matroska, OtherFilesAreNotRead)
   options.docType = "notmatroska";
   EXPECT_FALSE(TestFile(plain({titled("Not Matroska")}, options)));
   EXPECT_FALSE(TestFile(ebmlHeader()));
+  EXPECT_FALSE(TestFile(unknownSizeElement(0x1A45DFA3, element(0x4282, "matroska")))) << "where the segment begins is not known";
   options.docType = "webm";
   EXPECT_TRUE(TestFile(plain({titled("WebM")}, options)));
 }

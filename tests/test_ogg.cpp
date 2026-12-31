@@ -124,6 +124,19 @@ TEST(Ogg, ACommentCanGoOnOnTheNextPage)
   EXPECT_EQ(file.text("DESCRIPTION").size(), 700U);
 }
 
+TEST(Ogg, TheRestOfAPacketThatBeganUnseenIsNoComment)
+{
+  PageOptions rest;
+  rest.continued = true;
+  PageOptions unfinished = rest;
+  unfinished.unfinished = true;
+  // The packet that is not seen from its beginning ends on the page, or the page before the comment is full of it.
+  for(const Data &lost : {page(AUDIO, 5, 0, {media(100)}, rest), page(AUDIO, 5, 0, {media(510)}, unfinished)}) {
+    const TestFile file(begin(AUDIO, vorbisHeader()) + lost + page(AUDIO, 6, 0, {vorbisComment({{"TITLE", "Title"}})}));
+    EXPECT_EQ(file.text("TITLE"), "Title");
+  }
+}
+
 TEST(Ogg, ACommentCanGoOnOnAnyNumberOfPages)
 {
   // Some writers put 4 KiB into a page and others as much as there can be.
@@ -207,6 +220,18 @@ TEST(Ogg, APageWithAWrongChecksumDoesNotTimeTheFile)
   const TestFile file(begin(VIDEO, theoraHeader(framesPerSecond(25))) + page(VIDEO, 1, 0, {theoraComment()}) + page(VIDEO, 2, theoraGranule(100, 0), {MEDIA}) +
                       page(VIDEO, 3, theoraGranule(900, 0), {MEDIA}, wrong));
   EXPECT_EQ(file.summary(), Summary().duration(4000));
+}
+
+TEST(Ogg, BytesThatLookLikePagesAreNotCheckedForever)
+{
+  // Each of these seems to begin a page that has most of the others inside.
+  Data lookalikes;
+  while(lookalikes.size() < 96 * 1024)
+    lookalikes += "OggS" + zeros(22) + byte(255) + Data(4, '\xFF');
+  const Data start = begin(VIDEO, theoraHeader(framesPerSecond(25))) + page(VIDEO, 1, 0, {theoraComment({{"TITLE", "Title"}})});
+  const Data last = page(VIDEO, 2, theoraGranule(100, 0), {MEDIA});
+  EXPECT_EQ(TestFile(start + lookalikes.substr(0, 3100) + last).summary(), Summary().title("Title").duration(4000)) << "a few of them do not matter";
+  EXPECT_EQ(TestFile(start + lookalikes + last).summary(), Summary().title("Title"));
 }
 
 TEST(Ogg, AChainOfFilesHasNoLength)

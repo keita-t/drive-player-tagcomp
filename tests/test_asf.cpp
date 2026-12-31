@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <gtest/gtest.h>
 
+#include <set>
+#include <string>
+
 #include "support/asf.h"
 #include "support/testfile.h"
 
@@ -48,6 +51,15 @@ TEST(Asf, AnOlderNumberOfTheTrackCountsFromZero)
 {
   EXPECT_EQ(TestFile(file({extendedContentDescription({dword("WM/Track", 4)})})).summary(), Summary().track(5));
   EXPECT_EQ(TestFile(file({extendedContentDescription({dword("WM/Track", 4), text("WM/TrackNumber", "7")})})).summary(), Summary().track(7));
+}
+
+TEST(Asf, AnOlderNumberThatIsNoneIsLeftOut)
+{
+  for(const std::string value : {"", "B2", "1234567890"}) {
+    const TestFile file(build::asf::file({extendedContentDescription({text("WM/Track", value), text("Title", "Title")})}));
+    EXPECT_EQ(file.text("TRACKNUMBER"), "") << value;
+    EXPECT_EQ(file.text("TITLE"), "Title") << value;
+  }
 }
 
 TEST(Asf, TheYearCanBeInTheDateThatFFmpegWrites)
@@ -149,4 +161,37 @@ TEST(Asf, PaddingEndsTheWalks)
 TEST(Asf, AFileThatEndsInItsHeaderIsNotRead)
 {
   EXPECT_FALSE(TestFile(file({}).substr(0, 20)));
+  Data tooSmall = file({});
+  tooSmall[16] = 29;
+  EXPECT_FALSE(TestFile(tooSmall)) << "a header that has no room for its own fields";
+}
+
+TEST(Asf, WhatIsWholeBeforeTheEndOfACutOffFileIsKept)
+{
+  const Data description = contentDescription("Title", "Artist");
+  const Data whole = file({description, headerExtension(metadata({text("WM/AlbumTitle", "Album"), text("WM/Genre", "Genre")}))}, 0);
+  std::set<std::string> found;
+  for(std::size_t size = 30 + description.size(); size <= whole.size(); ++size) {
+    const TestFile cut(whole.substr(0, size));
+    EXPECT_EQ(cut.text("TITLE"), "Title") << size;
+    found.insert(cut.text("ALBUM") + '/' + cut.text("GENRE"));
+  }
+  EXPECT_EQ(found, (std::set<std::string> {"/", "Album/", "Album/Genre"})) << "a value is read whole or not at all";
+}
+
+TEST(Asf, AValueThatIsLargerThanItsObjectIsNotRead)
+{
+  Data attributes = metadata({text("WM/AlbumTitle", "Album")});
+  attributes[24 + 2 + 8] = 100;  // The size of the value, behind the header of the object, the count and the first fields of the attribute.
+  EXPECT_EQ(TestFile(file({contentDescription("Title", "Artist"), headerExtension(attributes)})).summary(), Summary().title("Title").artist("Artist"));
+}
+
+TEST(Asf, APictureWithoutAWholeImageIsLeftOut)
+{
+  asf::Attribute larger = picture(3, COVER);
+  larger.value[2] = 0x7F;  // The size of the image.
+  TestFile file(build::asf::file({extendedContentDescription({picture(3, {}), larger, picture(4, "back"), text("Title", "Title")})}));
+  EXPECT_EQ(file.media->pictures().size(), 1U);
+  EXPECT_EQ(file.cover(), "back");
+  EXPECT_EQ(file.text("TITLE"), "Title");
 }
