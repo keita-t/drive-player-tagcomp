@@ -2,6 +2,12 @@
 
 The versions follow [Semantic Versioning](https://semver.org). The interface is what the headers in `include/tagcomp` declare.
 
+## Unreleased
+
+- Files are read faster, above all Ogg files, long texts and FLV files with an index of their keyframes. What the library finds and what it
+  asks a source for stay the same
+- The picture of an Ogg file or of an unsynchronised ID3v2 tag is no longer copied before it is asked for
+
 ## 1.1.1
 
 - tagcomp is licensed under the Apache License 2.0 now. The versions 1.0.0 and 1.1.0 remain under the LGPL 2.1
