@@ -236,6 +236,9 @@ TEST(Ogg, ACommentCanHavePictures)
   EXPECT_EQ(back.mimeType, "image/png");
   EXPECT_EQ(back.description, "The back");
   EXPECT_EQ(file.image(back), "png");
+  tagcomp::Picture changed = back;
+  changed.size = 1;
+  EXPECT_EQ(file.image(changed), "png") << "a program that changes the size gets the same image";
 }
 
 TEST(Ogg, WhatIsNoPictureIsLeftOut)

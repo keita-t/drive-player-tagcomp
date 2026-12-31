@@ -32,11 +32,13 @@ public:
     return ranked(std::move(picture));
   }
 
-  /// \p picture with its image at \p offset of \p data, which had to be decoded and is not in the file as it is.
-  static Picture at(Picture picture, std::shared_ptr<const Bytes> data, std::uint64_t offset, std::uint64_t size)
+  /// \p picture with the image \p data, which had to be decoded and is not in the file as it is. That is all a picture may hold: what the
+  /// image was decoded with can be far larger, and a file can have many of them.
+  static Picture holding(Picture picture, Bytes data)
   {
-    picture.data_ = std::move(data);
-    return at(std::move(picture), offset, size);
+    picture.size = data.size();
+    picture.data_ = std::make_shared<const Bytes>(std::move(data));
+    return ranked(std::move(picture));
   }
 
   static void setRank(Picture &picture, int rank) { picture.rank_ = rank; }

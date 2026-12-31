@@ -55,7 +55,7 @@ struct Picture {
 private:
   friend class PictureAccess;
 
-  // Where the image is in the file, or in the data here if it had to be decoded.
+  // Where the image is in the file, unless it had to be decoded: then it is held here.
   std::uint64_t offset_ = 0;
   std::shared_ptr<const std::vector<std::uint8_t>> data_;
   // How well the picture suits as the cover, the lowest number first.

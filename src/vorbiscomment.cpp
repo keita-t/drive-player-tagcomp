@@ -2,7 +2,6 @@
 #include "vorbiscomment.h"
 
 #include <array>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -49,20 +48,18 @@ Bytes fromBase64(std::string_view text)
   return out;
 }
 
-/// The picture in \p bytes, a metadata block of FLAC: what it shows, its media type, a description, four numbers about the
+/// The picture in \p block, a metadata block of FLAC: what it shows, its media type, a description, four numbers about the
 /// image, and the image. Everything is counted and stored in 32-bit big-endian numbers.
-std::optional<Picture> flacPicture(Bytes bytes)
+std::optional<Picture> flacPicture(ByteView block)
 {
-  const auto data = std::make_shared<const Bytes>(std::move(bytes));
-  const ByteView block(*data);
   std::size_t position = 4;
   const auto part = [&]() -> std::optional<ByteView> {
     const std::size_t size = block.be32(position);
     if(!block.has(position, 4) || !block.has(position + 4, size))
       return std::nullopt;
-    const ByteView content = block.sub(position + 4, size);
+    const ByteView bytes = block.sub(position + 4, size);
     position += 4 + size;
-    return content;
+    return bytes;
   };
   const auto type = part();
   const auto description = type ? part() : std::nullopt;
@@ -75,7 +72,7 @@ std::optional<Picture> flacPicture(Bytes bytes)
   picture.type = pictureType(block.be32(0));
   picture.mimeType = imageType(fromUtf8(*type));
   picture.description = trimmed(fromUtf8(*description));
-  return PictureAccess::at(std::move(picture), data, position - image->size(), image->size());
+  return PictureAccess::holding(std::move(picture), Bytes(image->begin(), image->end()));
 }
 
 }  // namespace

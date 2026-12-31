@@ -215,15 +215,11 @@ const Picture *MediaFile::cover(std::uint64_t maxSize)
 
 std::vector<std::uint8_t> MediaFile::readPicture(const Picture &picture)
 {
+  if(const auto &data = PictureAccess::data(picture))
+    return *data;
   if(picture.size > std::numeric_limits<std::size_t>::max())
     return {};
-  const std::uint64_t offset = PictureAccess::offset(picture);
-  const auto size = static_cast<std::size_t>(picture.size);
-  if(const auto &data = PictureAccess::data(picture)) {
-    const ByteView image = ByteView(*data).sub(static_cast<std::size_t>(offset), size);
-    return {image.begin(), image.end()};
-  }
-  return implementation_->in.readOnce(offset, size).value_or(Bytes());
+  return implementation_->in.readOnce(PictureAccess::offset(picture), static_cast<std::size_t>(picture.size)).value_or(Bytes());
 }
 
 bool MediaFile::isComplete() const

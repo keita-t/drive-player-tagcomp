@@ -181,6 +181,19 @@ TEST(Id3v2, EveryPictureOfAnUnsynchronisedTagIsRead)
   }
 }
 
+TEST(Id3v2, NothingAroundAnImageThatWasDecodedIsGiven)
+{
+  const Data image = bytes({0xFF, 0x00, 0x42, 0x43});
+  TagOptions options;
+  options.flags = 0x80;
+  TestFile file(wavWith(tag(3, unsynchronised(picture(3, 3, image)) + zeros(100), options)));
+  tagcomp::Picture cover = *file.media->cover();
+  for(const std::uint64_t size : {0, 2, 20}) {
+    cover.size = size;
+    EXPECT_EQ(file.image(cover), image) << "a program that changes the size gets the same image";
+  }
+}
+
 TEST(Id3v2, TextThatIsTooLargeIsAbsentHoweverItIsWritten)
 {
   tagcomp::Options limited;

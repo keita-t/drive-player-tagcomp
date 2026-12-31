@@ -145,7 +145,9 @@ public:
   /// \p picture with this part as its image.
   Picture imageOf(Picture picture) const
   {
-    return PictureAccess::at(std::move(picture), decoded_, offset_, size_);
+    if(!decoded_)
+      return PictureAccess::at(std::move(picture), offset_, size_);
+    return PictureAccess::holding(std::move(picture), *read(0, static_cast<std::size_t>(size_)));
   }
 
 private:
